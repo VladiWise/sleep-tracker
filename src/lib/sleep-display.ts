@@ -54,6 +54,17 @@ export function formatSleepDate(date: string, now: Date = new Date()): string {
   });
 }
 
+/** Short axis label such as `Dec 22`, without a weekday or year. */
+export function formatMonthDay(date: string): string {
+  const parsed = parseSleepDate(date);
+  if (!parsed) return date;
+
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+  }).format(parsed);
+}
+
 /** Long label such as `Tuesday, December 22` for headings and confirmations. */
 export function formatSleepDateLong(
   date: string,

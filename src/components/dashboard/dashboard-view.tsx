@@ -5,6 +5,7 @@ import Link from "next/link";
 import { MoonStar, Plus, ShieldCheck } from "lucide-react";
 import { AppHeader } from "@/components/app-header";
 import { SummaryCard } from "@/components/dashboard/summary-card";
+import { TrendCard } from "@/components/dashboard/trend-card";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -51,6 +52,7 @@ function DashboardSkeleton() {
         <Skeleton className="h-4 w-72 max-w-full" />
       </div>
       <Skeleton className="h-[22rem] w-full rounded-[min(var(--radius-4xl),24px)]" />
+      <Skeleton className="mt-4 h-[26rem] w-full rounded-[min(var(--radius-4xl),24px)]" />
     </div>
   );
 }
@@ -132,6 +134,7 @@ export function DashboardView() {
               Log last night
             </Link>
           ) : null}
+          <TrendCard logs={logs} />
         </>
       ) : (
         <EmptyState />

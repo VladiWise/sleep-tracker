@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   EFFICIENCY_REFERENCE,
+  formatMonthDay,
   formatSleepDate,
   formatSleepDateLong,
   getSleepQualityLabel,
@@ -41,6 +42,12 @@ describe("sleep date formatting", () => {
     expect(formatSleepDateLong("2025-12-31", now)).toBe(
       "Wednesday, December 31, 2025",
     );
+  });
+
+  it("formats short month/day axis labels", () => {
+    expect(formatMonthDay("2026-12-22")).toBe("Dec 22");
+    expect(formatMonthDay("2026-01-02")).toBe("Jan 2");
+    expect(formatMonthDay("not-a-date")).toBe("not-a-date");
   });
 
   it("returns unparseable input unchanged", () => {

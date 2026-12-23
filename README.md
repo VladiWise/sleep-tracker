@@ -10,9 +10,9 @@ backend: all logs stay on the device.
 
 ## Status
 
-**Phases 1–2 complete** — project foundation, PWA shell, data layer, CBT-I
-calculations, mobile app shell, dashboard summary, and validated sleep log
-form. Trend charts, history, and CSV export arrive in later phases.
+**Phases 1–3 complete** — project foundation, PWA shell, data layer, CBT-I
+calculations, mobile app shell, dashboard summary, validated sleep log form,
+and 14-day Recharts trends. History and CSV export arrive in Phase 4.
 
 ## What works now
 
@@ -23,6 +23,11 @@ form. Trend charts, history, and CSV export arrive in later phases.
   time you fell asleep, wake-up times, wake-ups, quality (1–5), and pre-bedtime
   factors (caffeine, nap, last meal, screens, stress 1–10). Shows Time in Bed,
   TST, and Sleep Efficiency live as you type.
+- **14-day trends** — Recharts line chart on the dashboard with tabs for
+  Sleep Efficiency (with the 85% reference line), Total Sleep Time, and Sleep
+  Quality. Missing nights stay as gaps, only the last 14 nights ending
+  yesterday are included, and each tab shows the logged-night average.
+  Tooltips work with mouse, keyboard, and touch.
 - **Edit a night** — open `/log?date=YYYY-MM-DD` or use the dashboard edit
   button. Changing the date field to a night that already has a log warns
   before replacing it and offers to load the saved entry instead.
@@ -87,6 +92,7 @@ src/
     dashboard/
       dashboard-view.tsx          # hydrated dashboard, empty state, skeleton
       summary-card.tsx            # last night's efficiency ring, TST, quality
+      trend-card.tsx              # 14-night Recharts trends + accessible tabs
     log/
       form-input.tsx              # labelled input with units, hints, errors
       log-form.tsx                # validated form, live preview, edit flow
@@ -96,7 +102,8 @@ src/
   lib/
     cbt-i.ts                      # time/date helpers + CBT-I calculations
     sleep-display.ts              # date, quality, and efficiency display helpers
-    sleep-log.ts                  # Zod schema + normalization/sanitization
+    sleep-log.ts                  # Zod schema + normalization/sanitization + migration
+    sleep-trends.ts               # 14-night trend window, gaps, and averages
     utils.ts                      # shadcn cn re-export
   store/
     use-sleep-store.ts            # Zustand store + persist middleware
@@ -123,6 +130,4 @@ public/
 
 ## Roadmap
 
-- **Phase 3:** Recharts 14-day Sleep Efficiency and Sleep Quality trends on the
-  dashboard.
 - **Phase 4:** history list, delete, CSV export for sharing with a therapist.
