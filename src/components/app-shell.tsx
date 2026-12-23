@@ -22,7 +22,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         className="pointer-events-none fixed -bottom-40 left-1/2 -z-10 h-72 w-[34rem] -translate-x-1/2 rounded-full bg-chart-1/[0.07] blur-3xl"
       />
 
-      <div className="mx-auto flex w-full max-w-xl flex-1 flex-col px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-32 sm:px-6">
+      <div className="mx-auto flex w-full max-w-xl flex-1 flex-col px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-32 sm:px-6">
         {children}
       </div>
 

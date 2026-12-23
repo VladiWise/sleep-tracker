@@ -264,7 +264,7 @@ export function LogFormSkeleton() {
   return (
     <div aria-busy="true" aria-label="Loading sleep log form">
       <AppHeader action={<CloseLink />} />
-      <div className="space-y-3 pt-8 pb-5">
+      <div className="space-y-3 pt-6 pb-5">
         <Skeleton className="h-3 w-24" />
         <Skeleton className="h-9 w-64 max-w-full" />
         <Skeleton className="h-4 w-72 max-w-full" />
@@ -490,7 +490,7 @@ function LogFormFields({
     <>
       <AppHeader action={<CloseLink />} />
 
-      <section className="pt-8 pb-5">
+      <section className="pt-6 pb-5">
         <p className="text-[11px] font-semibold tracking-[0.2em] text-primary uppercase">
           {isEditingLoaded ? "Edit night" : "Sleep diary"}
         </p>

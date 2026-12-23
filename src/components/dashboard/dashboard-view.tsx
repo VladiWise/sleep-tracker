@@ -16,7 +16,7 @@ import { useSleepStore } from "@/store/use-sleep-store";
 
 function DashboardHeading() {
   return (
-    <section className="pt-8 pb-5">
+    <section className="pt-6 pb-5">
       <p className="text-[11px] font-semibold tracking-[0.2em] text-primary uppercase">
         Overview
       </p>
@@ -34,7 +34,7 @@ function DashboardSkeleton() {
   return (
     <div aria-busy="true" aria-label="Loading your sleep overview">
       <AppHeader action={<PrivacyBadge />} />
-      <div className="space-y-3 pt-8 pb-5">
+      <div className="space-y-3 pt-6 pb-5">
         <Skeleton className="h-3 w-20" />
         <Skeleton className="h-9 w-64 max-w-full" />
         <Skeleton className="h-4 w-72 max-w-full" />

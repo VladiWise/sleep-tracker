@@ -8,13 +8,15 @@ import type { ReactNode } from "react";
  */
 export function AppHeader({ action }: { action?: ReactNode }) {
   return (
-    <header className="flex items-center justify-between gap-3">
+    // Fixed height: route-specific actions (badge vs. close button) must never
+    // change the header or brand position when switching tabs.
+    <header className="flex h-14 shrink-0 items-center justify-between gap-3">
       <Link
         href="/"
         aria-label="Sleep Tracker — go to dashboard"
-        className="-m-2 flex min-h-12 items-center gap-3 rounded-2xl p-2 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        className="-mx-2 flex h-14 items-center gap-3 rounded-2xl px-2 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
       >
-        <span className="flex size-10 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-[0_0_32px_-8px_var(--primary)]">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-[0_0_32px_-8px_var(--primary)]">
           <Moon className="size-5" strokeWidth={2.25} aria-hidden="true" />
         </span>
         <span className="leading-tight">
@@ -26,7 +28,9 @@ export function AppHeader({ action }: { action?: ReactNode }) {
           </span>
         </span>
       </Link>
-      {action}
+      {action ? (
+        <div className="flex h-14 shrink-0 items-center">{action}</div>
+      ) : null}
     </header>
   );
 }
