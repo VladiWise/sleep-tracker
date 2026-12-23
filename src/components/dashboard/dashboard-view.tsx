@@ -2,29 +2,17 @@
 
 import { useMemo } from "react";
 import Link from "next/link";
-import { MoonStar, Plus, ShieldCheck } from "lucide-react";
+import { MoonStar, Plus } from "lucide-react";
 import { AppHeader } from "@/components/app-header";
 import { SummaryCard } from "@/components/dashboard/summary-card";
 import { TrendCard } from "@/components/dashboard/trend-card";
-import { Badge } from "@/components/ui/badge";
+import { PrivacyBadge } from "@/components/privacy-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getYesterdayDateString } from "@/lib/cbt-i";
 import { cn } from "@/lib/utils";
 import { useSleepStore } from "@/store/use-sleep-store";
-
-function PrivacyBadge() {
-  return (
-    <Badge
-      variant="outline"
-      className="h-8 shrink-0 gap-1.5 rounded-full border-border bg-card/60 px-3 text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase"
-    >
-      <ShieldCheck className="text-primary" aria-hidden="true" />
-      On device
-    </Badge>
-  );
-}
 
 function DashboardHeading() {
   return (

@@ -2,7 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, SquarePen, type LucideIcon } from "lucide-react";
+import {
+  ClipboardList,
+  LayoutDashboard,
+  SquarePen,
+  type LucideIcon,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface NavTab {
@@ -12,7 +17,6 @@ interface NavTab {
   isActive: (pathname: string) => boolean;
 }
 
-// Phase 4 will add History here.
 const tabs: NavTab[] = [
   {
     href: "/",
@@ -25,6 +29,13 @@ const tabs: NavTab[] = [
     label: "Log sleep",
     icon: SquarePen,
     isActive: (pathname) => pathname === "/log" || pathname.startsWith("/log/"),
+  },
+  {
+    href: "/history",
+    label: "History",
+    icon: ClipboardList,
+    isActive: (pathname) =>
+      pathname === "/history" || pathname.startsWith("/history/"),
   },
 ];
 

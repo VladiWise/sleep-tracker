@@ -23,6 +23,7 @@ export const { dynamic, dynamicParams, revalidate, generateStaticParams, GET } =
       // has been visited in this install.
       { url: "/", revision },
       { url: "/log", revision },
+      { url: "/history", revision },
       { url: "/~offline", revision },
     ],
   });

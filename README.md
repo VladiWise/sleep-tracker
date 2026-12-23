@@ -10,9 +10,9 @@ backend: all logs stay on the device.
 
 ## Status
 
-**Phases 1–3 complete** — project foundation, PWA shell, data layer, CBT-I
+**Phases 1–4 complete** — project foundation, PWA shell, data layer, CBT-I
 calculations, mobile app shell, dashboard summary, validated sleep log form,
-and 14-day Recharts trends. History and CSV export arrive in Phase 4.
+14-day Recharts trends, history with edit/delete, and therapist CSV export.
 
 ## What works now
 
@@ -28,11 +28,26 @@ and 14-day Recharts trends. History and CSV export arrive in Phase 4.
   Quality. Missing nights stay as gaps, only the last 14 nights ending
   yesterday are included, and each tab shows the logged-night average.
   Tooltips work with mouse, keyboard, and touch.
-- **Edit a night** — open `/log?date=YYYY-MM-DD` or use the dashboard edit
+- **History (`/history`)** — every logged night, newest first, with efficiency,
+  total sleep, time in bed, latency, quality, and wake-up summary. Each entry
+  has edit and delete actions; deleting asks for confirmation and removes the
+  night from local storage.
+- **CSV export** — “Export CSV” on the History screen downloads every night,
+  oldest first, as `sleep-diary-YYYY-MM-DD.csv`. The file is UTF-8 with a BOM
+  and CRLF line endings for spreadsheets, with raw inputs, Yes/No factors, and
+  calculated CBT-I columns:
+  - Sleep date (night of), Went to bed, Fell asleep at, Sleep latency (min),
+    Final wake-up, Got out of bed
+  - Time in bed (min), Total sleep time (min), Sleep efficiency (%)
+  - Wake-ups (count), Wake after sleep onset (min), Sleep quality (1-5)
+  - Caffeine, Last caffeine (time), Nap taken, Nap duration (min), Last meal
+    (time), Screens until (time), Stress level (1-10)
+- **Edit a night** — open `/log?date=YYYY-MM-DD` or use a dashboard/history edit
   button. Changing the date field to a night that already has a log warns
   before replacing it and offers to load the saved entry instead.
 - **Installable offline PWA** — dark, high-contrast UI with a floating bottom
-  tab bar; `~offline` fallback for pages that aren't available offline.
+  tab bar; `~offline` fallback for pages that aren't available offline. History
+  and CSV export keep working offline.
 
 ## Commands
 
@@ -85,14 +100,18 @@ src/
       layout.tsx                  # mobile app shell with bottom navigation
       page.tsx                    # dashboard
       log/page.tsx                # sleep log form
+      history/page.tsx            # history + CSV export + delete
   components/
     app-shell.tsx                 # page frame, backgrounds, bottom nav
     app-header.tsx                # brand header + optional action
-    bottom-nav.tsx                # floating Dashboard / Log sleep tabs
+    bottom-nav.tsx                # floating Dashboard / Log sleep / History tabs
+    privacy-badge.tsx             # shared “On device” header badge
     dashboard/
       dashboard-view.tsx          # hydrated dashboard, empty state, skeleton
       summary-card.tsx            # last night's efficiency ring, TST, quality
       trend-card.tsx              # 14-night Recharts trends + accessible tabs
+    history/
+      history-view.tsx            # sorted history list, export, delete dialog
     log/
       form-input.tsx              # labelled input with units, hints, errors
       log-form.tsx                # validated form, live preview, edit flow
@@ -101,6 +120,7 @@ src/
     ui/                           # shadcn/ui components (Base UI)
   lib/
     cbt-i.ts                      # time/date helpers + CBT-I calculations
+    csv-export.ts                 # CSV escaping, row mapping, download bundle
     sleep-display.ts              # date, quality, and efficiency display helpers
     sleep-log.ts                  # Zod schema + normalization/sanitization + migration
     sleep-trends.ts               # 14-night trend window, gaps, and averages
@@ -121,13 +141,21 @@ public/
 - `@serwist/turbopack` is Serwist's Turbopack integration for Next.js. Version
   9.6 currently requires Next.js's previous caching model, so `cacheComponents`
   is disabled in `next.config.ts`.
-- The `/`, `/log`, and `/~offline` routes are precached, so the dashboard and
-  log form open offline even on a fresh install. Query-string deep links such
-  as `/log?date=2026-12-22` resolve to the precached `/log` shell, and unknown
-  pages fall back to `/~offline`.
+- The `/`, `/log`, `/history`, and `/~offline` routes are precached, so the
+  dashboard, log form, and history open offline even on a fresh install.
+  Query-string deep links such as `/log?date=2026-12-22` resolve to the
+  precached `/log` shell, and unknown pages fall back to `/~offline`.
 - Static assets and runtime data are handled by Serwist's `defaultCache`.
 - `next build` generates `/serwist/sw.js` from `src/app/sw.ts`.
 
-## Roadmap
+## Data ownership
 
-- **Phase 4:** history list, delete, CSV export for sharing with a therapist.
+Everything is stored locally on the device running the app. Clearing browser
+storage or uninstalling the PWA removes the diary; export a CSV regularly if you
+want a separate backup to share with your therapist.
+
+## Possible next steps
+
+- Import/restore from a CSV backup.
+- Reminders or home-screen shortcuts for the nightly log.
+- Optional passcode/biometric lock for the app.

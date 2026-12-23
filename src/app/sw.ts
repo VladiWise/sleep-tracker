@@ -34,6 +34,15 @@ const serwist = new Serwist({
         },
       },
       {
+        url: "/history",
+        matcher({ request }) {
+          return (
+            request.destination === "document" &&
+            new URL(request.url).pathname === "/history"
+          );
+        },
+      },
+      {
         url: "/",
         matcher({ request }) {
           return (
