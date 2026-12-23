@@ -16,8 +16,8 @@ export interface SleepLogInput {
   /** Time you got into bed and tried to sleep. */
   wentToBed: string;
 
-  /** Minutes from getting into bed to falling asleep (sleep onset latency). */
-  sleepLatencyMinutes: number;
+  /** Estimated time you fell asleep. Sleep latency is derived from this. */
+  fellAsleepAt: string;
 
   /** Final wake-up time for the day. */
   wokeUpAt: string;
@@ -61,6 +61,8 @@ export interface SleepLog extends SleepLogInput {
 export interface SleepMetrics {
   /** Time from getting into bed to getting out of bed, in minutes. */
   timeInBedMinutes: number;
+  /** Minutes from getting into bed to falling asleep (`wentToBed` → `fellAsleepAt`). */
+  sleepLatencyMinutes: number;
   /** Time in bed minus sleep latency and wake-up duration, in minutes. */
   totalSleepMinutes: number;
   /** Total sleep time divided by time in bed, as a percentage (1 decimal). */

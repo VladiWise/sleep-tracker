@@ -3,13 +3,15 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import {
+  migrateV1SleepLogs,
   parseSleepLogInput,
   sanitizePersistedSleepLogs,
 } from "@/lib/sleep-log";
 import type { SleepLog, SleepLogInput } from "@/types/sleep";
 
 export const SLEEP_STORE_NAME = "sleep-tracker";
-export const SLEEP_STORE_VERSION = 1;
+/** v2 replaced stored sleep latency minutes with a `fellAsleepAt` clock time. */
+export const SLEEP_STORE_VERSION = 2;
 
 export interface SleepState {
   /** All saved nights, keyed by their night-of `date`. Never contains metrics. */
@@ -81,6 +83,19 @@ export const useSleepStore = create<SleepState>()(
       storage: createJSONStorage(() => window.localStorage),
       skipHydration: true,
       partialize: (state) => ({ logs: state.logs }),
+      migrate: (persistedState, version) => {
+        const persisted = persistedState as
+          | Partial<PersistedSleepState>
+          | undefined;
+
+        if (version < 2) {
+          return {
+            logs: migrateV1SleepLogs(persisted?.logs),
+          } as PersistedSleepState;
+        }
+
+        return persistedState as PersistedSleepState;
+      },
       merge: (persistedState, currentState) => {
         const persisted = persistedState as
           | Partial<PersistedSleepState>

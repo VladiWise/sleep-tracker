@@ -19,10 +19,10 @@ form. Trend charts, history, and CSV export arrive in later phases.
 - **Dashboard (`/`)** — last night's Sleep Efficiency, Total Sleep Time, and
   quality, with time in bed, sleep latency, WASO, and wake-up count. Empty
   state when no nights are logged yet.
-- **Log form (`/log`)** — mobile-first entry for the night-of date, sleep
-  window, wake-ups, quality (1–5), and pre-bedtime factors (caffeine, nap, last
-  meal, screens, stress 1–10). Shows Time in Bed, TST, and Sleep Efficiency
-  live as you type.
+- **Log form (`/log`)** — mobile-first entry for the night-of date, bed time,
+  time you fell asleep, wake-up times, wake-ups, quality (1–5), and pre-bedtime
+  factors (caffeine, nap, last meal, screens, stress 1–10). Shows Time in Bed,
+  TST, and Sleep Efficiency live as you type.
 - **Edit a night** — open `/log?date=YYYY-MM-DD` or use the dashboard edit
   button. Changing the date field to a night that already has a log warns
   before replacing it and offers to load the saved entry instead.
@@ -52,14 +52,19 @@ requires the app to be served over HTTPS (or localhost).
   night starts. The log form defaults to yesterday's local date.
 - Raw inputs are flat (`HH:mm` clock times, integer minutes, boolean/count
   flags, 1–5 quality, 1–10 stress) for clean CSV export later.
+- Sleep onset is recorded as **`fellAsleepAt`** (a clock time), not as a
+  latency in minutes. Sleep latency is derived from `wentToBed` → `fellAsleepAt`.
 - Derived CBT-I metrics are never persisted:
+  - Sleep Latency = `fellAsleepAt − wentToBed` (wrapping across midnight)
   - Time in Bed = `gotOutOfBedAt − wentToBed` (wrapping across midnight)
-  - Total Sleep Time = Time in Bed − (`sleepLatencyMinutes` + `wakeUpMinutes`)
+  - Total Sleep Time = Time in Bed − (Sleep Latency + `wakeUpMinutes`)
   - Sleep Efficiency = TST / Time in Bed × 100
 - `totalSleepMinutes` is floored at zero defensively. The requested TST formula
   does not subtract the gap between final wake-up and getting out of bed.
 - Logs are stored in `localStorage` under the key `sleep-tracker` via Zustand's
   `persist` middleware, with schema validation on save and rehydration.
+- Persisted version 1 logs (which stored `sleepLatencyMinutes`) are migrated
+  automatically on load: `fellAsleepAt = wentToBed + sleepLatencyMinutes`.
 
 ## Project layout
 

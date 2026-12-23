@@ -1,13 +1,13 @@
 import type { SleepLogInput } from "@/types/sleep";
 
-/** A valid baseline log: bed 23:00, final wake 06:30, out of bed 07:00. */
+/** A valid baseline log: bed 23:00, asleep 23:20, final wake 06:30, up 07:00. */
 export function makeSleepLogInput(
   overrides: Partial<SleepLogInput> = {},
 ): SleepLogInput {
   return {
     date: "2026-12-22",
     wentToBed: "23:00",
-    sleepLatencyMinutes: 20,
+    fellAsleepAt: "23:20",
     wokeUpAt: "06:30",
     wakeUpCount: 2,
     wakeUpMinutes: 30,

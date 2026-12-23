@@ -108,11 +108,44 @@ describe("useSleepStore", () => {
 
     const persisted = JSON.parse(raw as string) as {
       state: Record<string, unknown>;
+      version: number;
     };
     expect(Object.keys(persisted.state)).toEqual(["logs"]);
+    expect(persisted.version).toBe(2);
     expect(
       (persisted.state.logs as Record<string, { date: string }>)[input.date]
         .date,
     ).toBe(input.date);
+  });
+
+  it("migrates v1 logs from sleep latency minutes to fellAsleepAt", async () => {
+    const current = makeSleepLogInput({ wentToBed: "23:50" });
+    const { fellAsleepAt, ...withoutFellAsleepAt } = current;
+    expect(fellAsleepAt).toBe("23:20"); // fixture value, intentionally replaced
+
+    const v1Entry = {
+      ...withoutFellAsleepAt,
+      date: "2026-12-21",
+      sleepLatencyMinutes: 25,
+      createdAt: "2026-12-22T07:05:00.000Z",
+      updatedAt: "2026-12-22T07:05:00.000Z",
+    };
+
+    storage.set(
+      storeName,
+      JSON.stringify({
+        state: { logs: { [v1Entry.date]: v1Entry } },
+        version: 1,
+      }),
+    );
+
+    await useSleepStore.persist.rehydrate();
+    const migrated = useSleepStore.getState().logs["2026-12-21"];
+
+    expect(migrated).toBeDefined();
+    expect(migrated.fellAsleepAt).toBe("00:15");
+    expect(migrated.wentToBed).toBe("23:50");
+    expect(migrated).not.toHaveProperty("sleepLatencyMinutes");
+    expect(migrated.createdAt).toBe(v1Entry.createdAt);
   });
 });

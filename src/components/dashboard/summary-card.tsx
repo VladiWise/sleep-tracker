@@ -182,7 +182,7 @@ export function SummaryCard({ log, isLastNight }: SummaryCardProps) {
           />
           <Metric
             label="Fell asleep in"
-            value={formatDuration(log.sleepLatencyMinutes)}
+            value={formatDuration(metrics.sleepLatencyMinutes)}
           />
           <Metric
             label="Awake at night"

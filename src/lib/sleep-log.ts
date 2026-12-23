@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  addMinutesToClockTime,
   elapsedMinutes,
   isValidClockTime,
   isValidDateString,
@@ -29,7 +30,7 @@ export const sleepLogInputSchema = z
       message: "Enter a valid date in YYYY-MM-DD format.",
     }),
     wentToBed: clockTimeSchema,
-    sleepLatencyMinutes: minutesSchema,
+    fellAsleepAt: clockTimeSchema,
     wokeUpAt: clockTimeSchema,
     wakeUpCount: z
       .number({ error: "Enter the number of wake-ups." })
@@ -65,6 +66,7 @@ export const sleepLogInputSchema = z
     // malformed clock time). Skip cross-field math until every time is valid.
     if (
       !isValidClockTime(log.wentToBed) ||
+      !isValidClockTime(log.fellAsleepAt) ||
       !isValidClockTime(log.wokeUpAt) ||
       !isValidClockTime(log.gotOutOfBedAt)
     ) {
@@ -73,7 +75,8 @@ export const sleepLogInputSchema = z
 
     const timeInBed = elapsedMinutes(log.wentToBed, log.gotOutOfBedAt);
     const wakeOffset = elapsedMinutes(log.wentToBed, log.wokeUpAt);
-    const awakeMinutes = log.sleepLatencyMinutes + log.wakeUpMinutes;
+    const sleepOffset = elapsedMinutes(log.wentToBed, log.fellAsleepAt);
+    const awakeMinutes = sleepOffset + log.wakeUpMinutes;
 
     if (timeInBed === 0) {
       ctx.addIssue({
@@ -93,22 +96,26 @@ export const sleepLogInputSchema = z
       });
     }
 
-    if (wakeOffset < log.sleepLatencyMinutes) {
+    if (sleepOffset >= timeInBed) {
       ctx.addIssue({
         code: "custom",
-        path: ["wokeUpAt"],
-        message: "Final wake-up is too early for this sleep latency.",
+        path: ["fellAsleepAt"],
+        message: "Fell asleep time must be before getting out of bed.",
       });
-    }
-
-    if (awakeMinutes > timeInBed) {
+    } else if (wakeOffset <= timeInBed && sleepOffset > wakeOffset) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["fellAsleepAt"],
+        message: "Fell asleep time must be before your final wake-up.",
+      });
+    } else if (awakeMinutes > timeInBed) {
       ctx.addIssue({
         code: "custom",
         path: ["wakeUpMinutes"],
         message:
           "Sleep latency plus wake-up time cannot exceed time in bed.",
       });
-    } else if (awakeMinutes > wakeOffset) {
+    } else if (wakeOffset <= timeInBed && awakeMinutes > wakeOffset) {
       ctx.addIssue({
         code: "custom",
         path: ["wakeUpMinutes"],
@@ -155,6 +162,41 @@ export function parseSleepLogInput(input: SleepLogInput): SleepLogInput {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function migrateV1LogEntry(entry: unknown): unknown {
+  if (!isRecord(entry) || !("sleepLatencyMinutes" in entry)) return entry;
+
+  const { sleepLatencyMinutes, ...rest } = entry;
+  if (
+    typeof sleepLatencyMinutes !== "number" ||
+    !Number.isFinite(sleepLatencyMinutes) ||
+    sleepLatencyMinutes < 0 ||
+    typeof rest.wentToBed !== "string" ||
+    !isValidClockTime(rest.wentToBed)
+  ) {
+    return entry;
+  }
+
+  return {
+    ...rest,
+    fellAsleepAt: addMinutesToClockTime(rest.wentToBed, sleepLatencyMinutes),
+  };
+}
+
+/**
+ * Upgrade version 1 logs (which stored `sleepLatencyMinutes`) to the current
+ * shape by deriving `fellAsleepAt` from bedtime + latency. Entries that can't
+ * be converted are passed through for the sanitizer to drop.
+ */
+export function migrateV1SleepLogs(value: unknown): unknown {
+  if (!isRecord(value)) return value;
+
+  const migrated: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    migrated[key] = migrateV1LogEntry(entry);
+  }
+  return migrated;
 }
 
 /**

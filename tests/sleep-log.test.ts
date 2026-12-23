@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  migrateV1SleepLogs,
   normalizeSleepLogInput,
   parseSleepLogInput,
   sanitizePersistedSleepLogs,
@@ -51,8 +52,8 @@ describe("sleepLogInputSchema", () => {
     expectInvalidAt({ stressLevel: 11 }, "stressLevel");
     expectInvalidAt({ date: "2026-02-30" }, "date");
     expectInvalidAt({ wentToBed: "24:00" }, "wentToBed");
-    expectInvalidAt({ sleepLatencyMinutes: -1 }, "sleepLatencyMinutes");
-    expectInvalidAt({ sleepLatencyMinutes: 12.5 }, "sleepLatencyMinutes");
+    expectInvalidAt({ fellAsleepAt: "25:00" }, "fellAsleepAt");
+    expectInvalidAt({ fellAsleepAt: "11:30 PM" }, "fellAsleepAt");
     expectInvalidAt({ wakeUpCount: -1 }, "wakeUpCount");
     expectInvalidAt({ wakeUpCount: 1.5 }, "wakeUpCount");
     expectInvalidAt({ wakeUpMinutes: 1441 }, "wakeUpMinutes");
@@ -67,16 +68,27 @@ describe("sleepLogInputSchema", () => {
     expectInvalidAt({ wokeUpAt: "07:30" }, "wokeUpAt");
   });
 
-  it("rejects a final wake-up earlier than the sleep latency", () => {
+  it("rejects a fell-asleep time after the final wake-up", () => {
     expectInvalidAt(
-      { wokeUpAt: "23:10", sleepLatencyMinutes: 20 },
-      "wokeUpAt",
+      { wokeUpAt: "02:00", fellAsleepAt: "02:30" },
+      "fellAsleepAt",
     );
+  });
+
+  it("rejects a fell-asleep time at or after getting out of bed", () => {
+    expectInvalidAt({ fellAsleepAt: "07:00" }, "fellAsleepAt");
+    expectInvalidAt({ fellAsleepAt: "07:10" }, "fellAsleepAt");
   });
 
   it("rejects sleep latency plus WASO exceeding time in bed", () => {
     expectInvalidAt(
-      { sleepLatencyMinutes: 470, wakeUpMinutes: 20 },
+      {
+        wentToBed: "23:00",
+        fellAsleepAt: "06:50",
+        wokeUpAt: "06:50",
+        gotOutOfBedAt: "07:00",
+        wakeUpMinutes: 20,
+      },
       "wakeUpMinutes",
     );
   });
@@ -84,10 +96,11 @@ describe("sleepLogInputSchema", () => {
   it("rejects sleep latency plus WASO exceeding the bedtime-to-wake interval", () => {
     expectInvalidAt(
       {
+        wentToBed: "23:00",
+        fellAsleepAt: "05:00",
         wokeUpAt: "06:00",
         gotOutOfBedAt: "07:00",
-        sleepLatencyMinutes: 30,
-        wakeUpMinutes: 400,
+        wakeUpMinutes: 70,
       },
       "wakeUpMinutes",
     );
@@ -110,7 +123,7 @@ describe("sleepLogInputSchema", () => {
 
   it("gives readable errors for blank numeric fields", () => {
     const result = sleepLogInputSchema.safeParse(
-      makeSleepLogInput({ sleepLatencyMinutes: Number.NaN }),
+      makeSleepLogInput({ wakeUpMinutes: Number.NaN }),
     );
 
     expect(result.success).toBe(false);
@@ -205,5 +218,80 @@ describe("sanitizePersistedSleepLogs", () => {
 
     expect(result["2026-12-22"].caffeineTime).toBeNull();
     expect(result["2026-12-22"].napMinutes).toBeNull();
+  });
+});
+
+describe("migrateV1SleepLogs", () => {
+  const current = parseSleepLogInput(makeSleepLogInput());
+  const timestamps = {
+    createdAt: "2026-12-23T07:05:00.000Z",
+    updatedAt: "2026-12-23T07:05:00.000Z",
+  };
+  const { fellAsleepAt, ...withoutFellAsleepAt } = current;
+
+  it("derives fellAsleepAt from bedtime plus latency", () => {
+    const v1Entry = {
+      ...withoutFellAsleepAt,
+      sleepLatencyMinutes: 20,
+      ...timestamps,
+    };
+
+    expect(fellAsleepAt).toBe("23:20");
+
+    const migrated = migrateV1SleepLogs({
+      [v1Entry.date]: v1Entry,
+    }) as Record<string, Record<string, unknown>>;
+    const entry = migrated[v1Entry.date];
+
+    expect(entry.fellAsleepAt).toBe("23:20");
+    expect(entry).not.toHaveProperty("sleepLatencyMinutes");
+    expect(entry.wentToBed).toBe("23:00");
+
+    const sanitized = sanitizePersistedSleepLogs(migrated);
+    expect(sanitized["2026-12-22"]).toEqual({ ...current, ...timestamps });
+  });
+
+  it("wraps derived sleep time across midnight", () => {
+    const migrated = migrateV1SleepLogs({
+      entry: {
+        ...withoutFellAsleepAt,
+        date: "2026-12-21",
+        wentToBed: "23:50",
+        sleepLatencyMinutes: 25,
+        ...timestamps,
+      },
+    }) as Record<string, Record<string, unknown>>;
+
+    expect(migrated.entry.fellAsleepAt).toBe("00:15");
+  });
+
+  it("leaves current entries untouched", () => {
+    const stored = { ...current, ...timestamps };
+    const migrated = migrateV1SleepLogs({
+      entry: stored,
+    }) as Record<string, unknown>;
+
+    expect(migrated.entry).toEqual(stored);
+  });
+
+  it("passes unconvertible entries through for the sanitizer to drop", () => {
+    const migrated = migrateV1SleepLogs({
+      negative: {
+        ...withoutFellAsleepAt,
+        sleepLatencyMinutes: -5,
+        ...timestamps,
+      },
+      missingBedtime: {
+        ...withoutFellAsleepAt,
+        wentToBed: "",
+        sleepLatencyMinutes: 20,
+        ...timestamps,
+      },
+      notAnObject: "nope",
+    });
+
+    expect(sanitizePersistedSleepLogs(migrated)).toEqual({});
+    expect(migrateV1SleepLogs(null)).toBeNull();
+    expect(migrateV1SleepLogs("nope")).toBe("nope");
   });
 });

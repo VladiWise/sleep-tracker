@@ -89,9 +89,21 @@ export function formatDuration(minutes: number): string {
   return `${hours}h ${remainder}m`;
 }
 
+/** Add minutes to an `HH:mm` clock time, wrapping around midnight. */
+export function addMinutesToClockTime(time: string, minutes: number): string {
+  const total =
+    (((parseTimeToMinutes(time) + Math.round(minutes)) % MINUTES_PER_DAY) +
+      MINUTES_PER_DAY) %
+    MINUTES_PER_DAY;
+  const hours = Math.floor(total / 60);
+  const remainder = total % 60;
+  return `${String(hours).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
+}
+
 /**
  * Automatic CBT-I calculations for a single night.
  *
+ * - Sleep Latency = fell asleep at − went to bed (wrapping across midnight)
  * - Time in Bed = got out of bed − went to bed (wrapping across midnight)
  * - Total Sleep Time = Time in Bed − (Sleep Latency + Wake Up Duration)
  * - Sleep Efficiency = (Total Sleep Time / Time in Bed) × 100
@@ -104,13 +116,14 @@ export function formatDuration(minutes: number): string {
 export function calculateSleepMetrics(
   log: Pick<
     SleepLogInput,
-    "wentToBed" | "sleepLatencyMinutes" | "wakeUpMinutes" | "gotOutOfBedAt"
+    "wentToBed" | "fellAsleepAt" | "wakeUpMinutes" | "gotOutOfBedAt"
   >,
 ): SleepMetrics {
   const timeInBedMinutes = elapsedMinutes(log.wentToBed, log.gotOutOfBedAt);
+  const sleepLatencyMinutes = elapsedMinutes(log.wentToBed, log.fellAsleepAt);
   const totalSleepMinutes = Math.max(
     0,
-    timeInBedMinutes - log.sleepLatencyMinutes - log.wakeUpMinutes,
+    timeInBedMinutes - sleepLatencyMinutes - log.wakeUpMinutes,
   );
 
   const sleepEfficiency =
@@ -118,5 +131,10 @@ export function calculateSleepMetrics(
       ? Math.round((totalSleepMinutes / timeInBedMinutes) * 1000) / 10
       : 0;
 
-  return { timeInBedMinutes, totalSleepMinutes, sleepEfficiency };
+  return {
+    timeInBedMinutes,
+    sleepLatencyMinutes,
+    totalSleepMinutes,
+    sleepEfficiency,
+  };
 }

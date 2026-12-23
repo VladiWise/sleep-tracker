@@ -66,7 +66,7 @@ const TWO_COLUMN_GRID =
 type LogFormValues = {
   date: string;
   wentToBed: string;
-  sleepLatencyMinutes: number;
+  fellAsleepAt: string;
   wokeUpAt: string;
   wakeUpCount: number;
   wakeUpMinutes: number;
@@ -84,7 +84,7 @@ type LogFormValues = {
 const EMPTY_FORM_VALUES = {
   date: "",
   wentToBed: "",
-  sleepLatencyMinutes: Number.NaN,
+  fellAsleepAt: "",
   wokeUpAt: "",
   wakeUpCount: 0,
   wakeUpMinutes: 0,
@@ -105,7 +105,7 @@ function toFormValues(log: SleepLog | undefined, date: string): LogFormValues {
   return {
     date: log.date,
     wentToBed: log.wentToBed,
-    sleepLatencyMinutes: log.sleepLatencyMinutes,
+    fellAsleepAt: log.fellAsleepAt,
     wokeUpAt: log.wokeUpAt,
     wakeUpCount: log.wakeUpCount,
     wakeUpMinutes: log.wakeUpMinutes,
@@ -129,7 +129,7 @@ function toSleepLogInput(values: LogFormValues): SleepLogInput {
   return {
     date: values.date,
     wentToBed: values.wentToBed,
-    sleepLatencyMinutes: values.sleepLatencyMinutes,
+    fellAsleepAt: values.fellAsleepAt,
     wokeUpAt: values.wokeUpAt,
     wakeUpCount: values.wakeUpCount,
     wakeUpMinutes: values.wakeUpMinutes,
@@ -188,34 +188,37 @@ const logFormResolver: Resolver<LogFormValues> = (values) => {
 
 /** Live preview only when the entered sleep window is internally consistent. */
 function calculatePreview(values: LogFormValues): SleepMetrics | null {
-  const { wentToBed, wokeUpAt, gotOutOfBedAt, sleepLatencyMinutes, wakeUpMinutes } =
-    values;
+  const {
+    wentToBed,
+    fellAsleepAt,
+    wokeUpAt,
+    gotOutOfBedAt,
+    wakeUpMinutes,
+  } = values;
 
   if (
     !isValidClockTime(wentToBed) ||
+    !isValidClockTime(fellAsleepAt) ||
     !isValidClockTime(wokeUpAt) ||
     !isValidClockTime(gotOutOfBedAt)
   ) {
     return null;
   }
 
-  if (
-    !Number.isFinite(sleepLatencyMinutes) ||
-    !Number.isFinite(wakeUpMinutes) ||
-    sleepLatencyMinutes < 0 ||
-    wakeUpMinutes < 0
-  ) {
+  if (!Number.isFinite(wakeUpMinutes) || wakeUpMinutes < 0) {
     return null;
   }
 
   const timeInBed = elapsedMinutes(wentToBed, gotOutOfBedAt);
+  const sleepOffset = elapsedMinutes(wentToBed, fellAsleepAt);
   const wakeOffset = elapsedMinutes(wentToBed, wokeUpAt);
-  const awakeMinutes = sleepLatencyMinutes + wakeUpMinutes;
+  const awakeMinutes = sleepOffset + wakeUpMinutes;
 
   if (
     timeInBed <= 0 ||
+    sleepOffset >= timeInBed ||
     wakeOffset > timeInBed ||
-    wakeOffset < sleepLatencyMinutes ||
+    sleepOffset > wakeOffset ||
     awakeMinutes > timeInBed ||
     awakeMinutes > wakeOffset
   ) {
@@ -224,7 +227,7 @@ function calculatePreview(values: LogFormValues): SleepMetrics | null {
 
   return calculateSleepMetrics({
     wentToBed,
-    sleepLatencyMinutes,
+    fellAsleepAt,
     wakeUpMinutes,
     gotOutOfBedAt,
   });
@@ -522,7 +525,7 @@ function LogFormFields({
             <SectionHeader
               icon={Moon}
               title="Your night"
-              description="When you got into bed, how long it took to fall asleep, and when you got up."
+              description="When you got into bed, when you fell asleep, and when you got up."
             />
           </CardHeader>
           <CardContent className="space-y-4">
@@ -549,17 +552,11 @@ function LogFormFields({
                 {...register("wentToBed")}
               />
               <FormInput
-                id="sleepLatencyMinutes"
-                label="Fell asleep after"
-                type="number"
-                inputMode="numeric"
-                min={0}
-                max={1440}
-                step={1}
-                placeholder="e.g. 20"
-                unit="min"
-                error={errors.sleepLatencyMinutes?.message}
-                {...register("sleepLatencyMinutes", { valueAsNumber: true })}
+                id="fellAsleepAt"
+                label="Fell asleep at"
+                type="time"
+                error={errors.fellAsleepAt?.message}
+                {...register("fellAsleepAt")}
               />
               <FormInput
                 id="wokeUpAt"

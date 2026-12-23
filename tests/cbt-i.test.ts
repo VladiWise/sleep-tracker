@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  addMinutesToClockTime,
   calculateSleepMetrics,
   elapsedMinutes,
   formatDuration,
@@ -37,6 +38,13 @@ describe("clock time helpers", () => {
     expect(elapsedMinutes("01:00", "08:00")).toBe(420);
     expect(elapsedMinutes("23:00", "23:30")).toBe(30);
     expect(elapsedMinutes("23:00", "23:00")).toBe(0);
+  });
+
+  it("adds minutes to a clock time and wraps across midnight", () => {
+    expect(addMinutesToClockTime("23:00", 20)).toBe("23:20");
+    expect(addMinutesToClockTime("23:50", 25)).toBe("00:15");
+    expect(addMinutesToClockTime("23:00", 0)).toBe("23:00");
+    expect(addMinutesToClockTime("23:00", 60)).toBe("00:00");
   });
 });
 
@@ -79,46 +87,65 @@ describe("formatDuration", () => {
 });
 
 describe("calculateSleepMetrics", () => {
-  it("calculates TIB, TST, and SE for a typical night across midnight", () => {
+  it("derives sleep latency and calculates TIB, TST, and SE across midnight", () => {
     const metrics = calculateSleepMetrics({
       wentToBed: "23:00",
-      sleepLatencyMinutes: 20,
+      fellAsleepAt: "23:20",
       wakeUpMinutes: 30,
       gotOutOfBedAt: "07:00",
     });
 
     expect(metrics).toEqual({
       timeInBedMinutes: 480,
+      sleepLatencyMinutes: 20,
       totalSleepMinutes: 430,
       sleepEfficiency: 89.6,
     });
   });
 
-  it("handles a bedtime after midnight", () => {
+  it("handles a bedtime and sleep onset after midnight", () => {
     const metrics = calculateSleepMetrics({
       wentToBed: "01:00",
-      sleepLatencyMinutes: 15,
+      fellAsleepAt: "01:15",
       wakeUpMinutes: 10,
       gotOutOfBedAt: "08:00",
     });
 
     expect(metrics).toEqual({
       timeInBedMinutes: 420,
+      sleepLatencyMinutes: 15,
       totalSleepMinutes: 395,
       sleepEfficiency: 94,
+    });
+  });
+
+  it("handles falling asleep before midnight after a late bedtime", () => {
+    const metrics = calculateSleepMetrics({
+      wentToBed: "23:50",
+      fellAsleepAt: "00:15",
+      wakeUpMinutes: 20,
+      gotOutOfBedAt: "07:00",
+    });
+
+    expect(metrics).toEqual({
+      timeInBedMinutes: 430,
+      sleepLatencyMinutes: 25,
+      totalSleepMinutes: 385,
+      sleepEfficiency: 89.5,
     });
   });
 
   it("reports zero efficiency when time in bed is zero", () => {
     const metrics = calculateSleepMetrics({
       wentToBed: "23:00",
-      sleepLatencyMinutes: 20,
+      fellAsleepAt: "23:20",
       wakeUpMinutes: 30,
       gotOutOfBedAt: "23:00",
     });
 
     expect(metrics).toEqual({
       timeInBedMinutes: 0,
+      sleepLatencyMinutes: 20,
       totalSleepMinutes: 0,
       sleepEfficiency: 0,
     });
@@ -127,13 +154,14 @@ describe("calculateSleepMetrics", () => {
   it("never returns negative total sleep or efficiency for bad inputs", () => {
     const metrics = calculateSleepMetrics({
       wentToBed: "23:00",
-      sleepLatencyMinutes: 50,
+      fellAsleepAt: "23:50",
       wakeUpMinutes: 30,
       gotOutOfBedAt: "00:00",
     });
 
     expect(metrics).toEqual({
       timeInBedMinutes: 60,
+      sleepLatencyMinutes: 50,
       totalSleepMinutes: 0,
       sleepEfficiency: 0,
     });
