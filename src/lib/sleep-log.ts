@@ -13,7 +13,7 @@ const clockTimeSchema = z
   });
 
 const minutesSchema = z
-  .number()
+  .number({ error: "Enter a whole number of minutes." })
   .int("Use whole minutes.")
   .min(0, "Cannot be negative.")
   .max(1440, "Cannot exceed 24 hours.");
@@ -32,14 +32,14 @@ export const sleepLogInputSchema = z
     sleepLatencyMinutes: minutesSchema,
     wokeUpAt: clockTimeSchema,
     wakeUpCount: z
-      .number()
+      .number({ error: "Enter the number of wake-ups." })
       .int("Use a whole number.")
       .min(0, "Cannot be negative.")
       .max(100, "Cannot exceed 100 wake-ups."),
     wakeUpMinutes: minutesSchema,
     gotOutOfBedAt: clockTimeSchema,
     sleepQuality: z
-      .number()
+      .number({ error: "Choose a sleep quality from 1 to 5." })
       .int("Use a whole number.")
       .min(1, "Choose a sleep quality from 1 to 5.")
       .max(5, "Choose a sleep quality from 1 to 5."),
@@ -47,7 +47,7 @@ export const sleepLogInputSchema = z
     caffeineTime: clockTimeSchema.nullable(),
     napTaken: z.boolean(),
     napMinutes: z
-      .number()
+      .number({ error: "Enter the nap duration in minutes." })
       .int("Use whole minutes.")
       .min(1, "Nap duration must be at least 1 minute.")
       .max(720, "Nap duration cannot exceed 12 hours.")
@@ -55,7 +55,7 @@ export const sleepLogInputSchema = z
     lastMealTime: clockTimeSchema.nullable(),
     screensUntil: clockTimeSchema.nullable(),
     stressLevel: z
-      .number()
+      .number({ error: "Choose a stress level from 1 to 10." })
       .int("Use a whole number.")
       .min(1, "Choose a stress level from 1 to 10.")
       .max(10, "Choose a stress level from 1 to 10."),
@@ -114,6 +114,15 @@ export const sleepLogInputSchema = z
         path: ["wakeUpMinutes"],
         message:
           "Sleep latency plus wake-up time cannot exceed the time from bed to final wake-up.",
+      });
+    }
+
+    if (log.wakeUpCount === 0 && log.wakeUpMinutes > 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["wakeUpMinutes"],
+        message:
+          "Set awake minutes to 0 when there are no wake-ups, or add the wake-ups above.",
       });
     }
 

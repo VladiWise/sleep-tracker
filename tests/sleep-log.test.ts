@@ -98,6 +98,28 @@ describe("sleepLogInputSchema", () => {
     expectInvalidAt({ napTaken: true, napMinutes: 0 }, "napMinutes");
   });
 
+  it("rejects awake minutes when there were no wake-ups", () => {
+    expectInvalidAt({ wakeUpCount: 0, wakeUpMinutes: 30 }, "wakeUpMinutes");
+  });
+
+  it("accepts zero wake-ups with zero awake minutes", () => {
+    const log = makeSleepLogInput({ wakeUpCount: 0, wakeUpMinutes: 0 });
+
+    expect(() => parseSleepLogInput(log)).not.toThrow();
+  });
+
+  it("gives readable errors for blank numeric fields", () => {
+    const result = sleepLogInputSchema.safeParse(
+      makeSleepLogInput({ sleepLatencyMinutes: Number.NaN }),
+    );
+
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.issues[0]?.message).toBe(
+      "Enter a whole number of minutes.",
+    );
+  });
+
   it("accepts a nap with a valid duration", () => {
     const log = makeSleepLogInput({ napTaken: true, napMinutes: 25 });
 

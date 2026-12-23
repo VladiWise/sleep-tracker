@@ -18,5 +18,11 @@ export const { dynamic, dynamicParams, revalidate, generateStaticParams, GET } =
   createSerwistRoute({
     swSrc: "src/app/sw.ts",
     useNativeEsbuild: true,
-    additionalPrecacheEntries: [{ url: "/~offline", revision }],
+    additionalPrecacheEntries: [
+      // Precache the app shells so every screen opens offline, even before it
+      // has been visited in this install.
+      { url: "/", revision },
+      { url: "/log", revision },
+      { url: "/~offline", revision },
+    ],
   });

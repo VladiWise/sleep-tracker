@@ -1,0 +1,956 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  Controller,
+  useForm,
+  useWatch,
+  type FieldErrors,
+  type Resolver,
+} from "react-hook-form";
+import {
+  Check,
+  Coffee,
+  HeartPulse,
+  Info,
+  Loader2,
+  Moon,
+  ShieldCheck,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+import { AppHeader } from "@/components/app-header";
+import { FormInput } from "@/components/log/form-input";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
+import {
+  calculateSleepMetrics,
+  elapsedMinutes,
+  formatDuration,
+  getYesterdayDateString,
+  isValidClockTime,
+  isValidDateString,
+} from "@/lib/cbt-i";
+import {
+  formatSleepDate,
+  formatSleepDateLong,
+  getSleepQualityLabel,
+  meetsEfficiencyReference,
+} from "@/lib/sleep-display";
+import { sleepLogInputSchema } from "@/lib/sleep-log";
+import { cn } from "@/lib/utils";
+import { useSleepStore } from "@/store/use-sleep-store";
+import type { SleepLog, SleepLogInput, SleepMetrics } from "@/types/sleep";
+
+const QUALITY_SCORES = [1, 2, 3, 4, 5] as const;
+const TWO_COLUMN_GRID =
+  "grid grid-cols-1 gap-4 min-[360px]:grid-cols-2 min-[360px]:gap-x-3";
+
+/**
+ * Form state mirrors `SleepLogInput`, except optional times use `""` for the
+ * native time inputs and blank numeric fields hold `NaN` (what
+ * `valueAsNumber` produces for an empty input).
+ */
+type LogFormValues = {
+  date: string;
+  wentToBed: string;
+  sleepLatencyMinutes: number;
+  wokeUpAt: string;
+  wakeUpCount: number;
+  wakeUpMinutes: number;
+  gotOutOfBedAt: string;
+  sleepQuality: number;
+  caffeine: boolean;
+  caffeineTime: string;
+  napTaken: boolean;
+  napMinutes: number;
+  lastMealTime: string;
+  screensUntil: string;
+  stressLevel: number;
+};
+
+const EMPTY_FORM_VALUES = {
+  date: "",
+  wentToBed: "",
+  sleepLatencyMinutes: Number.NaN,
+  wokeUpAt: "",
+  wakeUpCount: 0,
+  wakeUpMinutes: 0,
+  gotOutOfBedAt: "",
+  sleepQuality: Number.NaN,
+  caffeine: false,
+  caffeineTime: "",
+  napTaken: false,
+  napMinutes: Number.NaN,
+  lastMealTime: "",
+  screensUntil: "",
+  stressLevel: 5,
+} satisfies LogFormValues;
+
+function toFormValues(log: SleepLog | undefined, date: string): LogFormValues {
+  if (!log) return { ...EMPTY_FORM_VALUES, date };
+
+  return {
+    date: log.date,
+    wentToBed: log.wentToBed,
+    sleepLatencyMinutes: log.sleepLatencyMinutes,
+    wokeUpAt: log.wokeUpAt,
+    wakeUpCount: log.wakeUpCount,
+    wakeUpMinutes: log.wakeUpMinutes,
+    gotOutOfBedAt: log.gotOutOfBedAt,
+    sleepQuality: log.sleepQuality,
+    caffeine: log.caffeine,
+    caffeineTime: log.caffeineTime ?? "",
+    napTaken: log.napTaken,
+    napMinutes: log.napMinutes ?? Number.NaN,
+    lastMealTime: log.lastMealTime ?? "",
+    screensUntil: log.screensUntil ?? "",
+    stressLevel: log.stressLevel,
+  };
+}
+
+function emptyToNull(value: string): string | null {
+  return value.trim() === "" ? null : value;
+}
+
+function toSleepLogInput(values: LogFormValues): SleepLogInput {
+  return {
+    date: values.date,
+    wentToBed: values.wentToBed,
+    sleepLatencyMinutes: values.sleepLatencyMinutes,
+    wokeUpAt: values.wokeUpAt,
+    wakeUpCount: values.wakeUpCount,
+    wakeUpMinutes: values.wakeUpMinutes,
+    gotOutOfBedAt: values.gotOutOfBedAt,
+    sleepQuality: values.sleepQuality,
+    caffeine: values.caffeine,
+    caffeineTime: values.caffeine ? emptyToNull(values.caffeineTime) : null,
+    napTaken: values.napTaken,
+    napMinutes: values.napTaken ? values.napMinutes : null,
+    lastMealTime: emptyToNull(values.lastMealTime),
+    screensUntil: emptyToNull(values.screensUntil),
+    stressLevel: values.stressLevel,
+  };
+}
+
+/**
+ * Bridges the form's string-friendly values to the shared Zod schema, so the
+ * form and the store enforce exactly the same rules. Errors are collapsed to
+ * one readable message per field.
+ */
+const logFormResolver: Resolver<LogFormValues> = (values) => {
+  const candidate = toSleepLogInput(values);
+
+  if (
+    isValidDateString(candidate.date) &&
+    candidate.date > getYesterdayDateString()
+  ) {
+    return {
+      values: {},
+      errors: {
+        date: {
+          type: "validate",
+          message: "Choose last night or an earlier night.",
+        },
+      },
+    };
+  }
+
+  const parsed = sleepLogInputSchema.safeParse(candidate);
+  if (parsed.success) {
+    return { values, errors: {} };
+  }
+
+  const errors: Record<string, { type: string; message: string }> = {};
+  for (const issue of parsed.error.issues) {
+    const field = issue.path[0];
+    if (typeof field !== "string" || field in errors) continue;
+    errors[field] = { type: issue.code, message: issue.message };
+  }
+
+  return {
+    values: {},
+    errors: errors as FieldErrors<LogFormValues>,
+  };
+};
+
+/** Live preview only when the entered sleep window is internally consistent. */
+function calculatePreview(values: LogFormValues): SleepMetrics | null {
+  const { wentToBed, wokeUpAt, gotOutOfBedAt, sleepLatencyMinutes, wakeUpMinutes } =
+    values;
+
+  if (
+    !isValidClockTime(wentToBed) ||
+    !isValidClockTime(wokeUpAt) ||
+    !isValidClockTime(gotOutOfBedAt)
+  ) {
+    return null;
+  }
+
+  if (
+    !Number.isFinite(sleepLatencyMinutes) ||
+    !Number.isFinite(wakeUpMinutes) ||
+    sleepLatencyMinutes < 0 ||
+    wakeUpMinutes < 0
+  ) {
+    return null;
+  }
+
+  const timeInBed = elapsedMinutes(wentToBed, gotOutOfBedAt);
+  const wakeOffset = elapsedMinutes(wentToBed, wokeUpAt);
+  const awakeMinutes = sleepLatencyMinutes + wakeUpMinutes;
+
+  if (
+    timeInBed <= 0 ||
+    wakeOffset > timeInBed ||
+    wakeOffset < sleepLatencyMinutes ||
+    awakeMinutes > timeInBed ||
+    awakeMinutes > wakeOffset
+  ) {
+    return null;
+  }
+
+  return calculateSleepMetrics({
+    wentToBed,
+    sleepLatencyMinutes,
+    wakeUpMinutes,
+    gotOutOfBedAt,
+  });
+}
+
+function resolveInitialDate(requestedDate: string | null): string {
+  const yesterday = getYesterdayDateString();
+
+  if (
+    requestedDate &&
+    isValidDateString(requestedDate) &&
+    requestedDate <= yesterday
+  ) {
+    return requestedDate;
+  }
+
+  return yesterday;
+}
+
+function CloseLink() {
+  return (
+    <Link
+      href="/"
+      aria-label="Close and return to dashboard"
+      className="inline-flex size-11 shrink-0 items-center justify-center rounded-2xl border border-border bg-card/60 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+    >
+      <X className="size-5" aria-hidden="true" />
+    </Link>
+  );
+}
+
+/** Shown while search params resolve and while the local store hydrates. */
+export function LogFormSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading sleep log form">
+      <AppHeader action={<CloseLink />} />
+      <div className="space-y-3 pt-8 pb-5">
+        <Skeleton className="h-3 w-24" />
+        <Skeleton className="h-9 w-64 max-w-full" />
+        <Skeleton className="h-4 w-72 max-w-full" />
+      </div>
+      <Skeleton className="h-[6.5rem] w-full rounded-[1.4rem]" />
+      <div className="mt-5 space-y-5">
+        <Skeleton className="h-[22rem] w-full rounded-[min(var(--radius-4xl),24px)]" />
+        <Skeleton className="h-40 w-full rounded-[min(var(--radius-4xl),24px)]" />
+      </div>
+    </div>
+  );
+}
+
+function PreviewStrip({ preview }: { preview: SleepMetrics | null }) {
+  const items = [
+    {
+      label: "Time in bed",
+      value: preview ? formatDuration(preview.timeInBedMinutes) : "—",
+    },
+    {
+      label: "Total sleep",
+      value: preview ? formatDuration(preview.totalSleepMinutes) : "—",
+    },
+    {
+      label: "Efficiency",
+      value: preview ? `${preview.sleepEfficiency.toFixed(1)}%` : "—",
+      accent: preview
+        ? meetsEfficiencyReference(preview.sleepEfficiency)
+          ? "text-primary"
+          : "text-chart-1"
+        : undefined,
+    },
+  ];
+
+  return (
+    <div
+      role="group"
+      aria-label="Live CBT-I calculation"
+      className="overflow-hidden rounded-[1.4rem] border border-border bg-card/85"
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-2.5">
+        <p className="text-[10px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
+          Live calculation
+        </p>
+        <p className="text-[10px] font-medium text-muted-foreground">
+          {preview
+            ? meetsEfficiencyReference(preview.sleepEfficiency)
+              ? "85%+ reference"
+              : "Below 85% reference"
+            : "Fill in your sleep window"}
+        </p>
+      </div>
+      <dl className="grid grid-cols-3 divide-x divide-border">
+        {items.map((item) => (
+          <div key={item.label} className="min-w-0 px-3 py-3.5 sm:px-4">
+            <dt className="text-[10px] font-semibold tracking-[0.1em] text-muted-foreground uppercase sm:text-[11px]">
+              {item.label}
+            </dt>
+            <dd
+              className={cn(
+                "mt-1.5 text-lg leading-none font-semibold tracking-tight tabular-nums sm:text-xl",
+                item.value === "—"
+                  ? "text-muted-foreground"
+                  : (item.accent ?? "text-foreground"),
+              )}
+            >
+              {item.value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+function SectionHeader({
+  icon: Icon,
+  title,
+  description,
+}: {
+  icon: typeof Moon;
+  title: string;
+  description: string;
+}) {
+  return (
+    <div className="flex items-start gap-3">
+      <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-background/50 text-primary">
+        <Icon className="size-[18px]" strokeWidth={2} aria-hidden="true" />
+      </span>
+      <div className="min-w-0">
+        <CardTitle className="text-base font-semibold tracking-[-0.01em] text-foreground">
+          {title}
+        </CardTitle>
+        <CardDescription className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+          {description}
+        </CardDescription>
+      </div>
+    </div>
+  );
+}
+
+function ReplaceNotice({
+  date,
+  onLoad,
+}: {
+  date: string;
+  onLoad: () => void;
+}) {
+  return (
+    <div
+      role="status"
+      className="flex flex-col gap-3 rounded-2xl border border-chart-1/25 bg-chart-1/[0.06] p-3.5 min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between"
+    >
+      <div className="flex items-start gap-2.5">
+        <Info
+          className="mt-0.5 size-4 shrink-0 text-chart-1"
+          aria-hidden="true"
+        />
+        <p className="text-[13px] leading-relaxed text-muted-foreground">
+          You already have a saved log for{" "}
+          <span className="font-medium text-foreground">
+            {formatSleepDate(date)}
+          </span>
+          . Saving now will replace it.
+        </p>
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        className="h-11 shrink-0 self-start border-border bg-background/50 px-4 min-[420px]:self-auto"
+        onClick={onLoad}
+      >
+        Load saved entry
+      </Button>
+    </div>
+  );
+}
+
+function LogFormFields({
+  initialDate,
+  logs,
+}: {
+  initialDate: string;
+  logs: Record<string, SleepLog>;
+}) {
+  const router = useRouter();
+  const saveLog = useSleepStore((state) => state.saveLog);
+
+  // Snapshot taken once when the form mounts (after store hydration).
+  const [initialLog] = useState(() => logs[initialDate]);
+  const [loadedDate, setLoadedDate] = useState<string | null>(
+    initialLog ? initialDate : null,
+  );
+
+  const {
+    register,
+    control,
+    handleSubmit,
+    setValue,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm<LogFormValues>({
+    resolver: logFormResolver,
+    defaultValues: toFormValues(initialLog, initialDate),
+    mode: "onTouched",
+    reValidateMode: "onChange",
+    shouldFocusError: true,
+  });
+
+  // Subscribing with useWatch keeps live previews and conditional fields in
+  // sync without disabling React Compiler memoization.
+  const watchedValues = useWatch({ control });
+  const values: LogFormValues = {
+    ...toFormValues(initialLog, initialDate),
+    ...watchedValues,
+  };
+  const yesterday = getYesterdayDateString();
+
+  const selectedDate = values.date;
+  const selectedDateIsValid = isValidDateString(selectedDate);
+  const existingForDate = selectedDateIsValid ? logs[selectedDate] : undefined;
+  const isEditingLoaded =
+    loadedDate !== null && loadedDate === selectedDate && Boolean(existingForDate);
+  const willReplaceExisting = Boolean(existingForDate) && !isEditingLoaded;
+
+  const preview = calculatePreview(values);
+  const noWakeUps =
+    !Number.isFinite(values.wakeUpCount) || values.wakeUpCount === 0;
+
+  const submitLabel = isEditingLoaded
+    ? "Save changes"
+    : willReplaceExisting
+      ? "Replace saved night"
+      : "Save night";
+
+  const dateField = register("date", {
+    onChange: () => {
+      if (loadedDate !== null) setLoadedDate(null);
+    },
+  });
+
+  function handleLoadSaved() {
+    if (!existingForDate) return;
+    reset(toFormValues(existingForDate, selectedDate));
+    setLoadedDate(selectedDate);
+  }
+
+  function onSubmit(formValues: LogFormValues) {
+    const input = toSleepLogInput(formValues);
+    const existed = Boolean(logs[input.date]);
+
+    saveLog(input);
+    setLoadedDate(input.date);
+
+    toast.success(existed ? "Night updated" : "Night saved", {
+      description: `Night of ${formatSleepDateLong(input.date)}`,
+    });
+
+    router.replace("/");
+  }
+
+  return (
+    <>
+      <AppHeader action={<CloseLink />} />
+
+      <section className="pt-8 pb-5">
+        <p className="text-[11px] font-semibold tracking-[0.2em] text-primary uppercase">
+          {isEditingLoaded ? "Edit night" : "Sleep diary"}
+        </p>
+        <h1 className="mt-2.5 text-3xl leading-[1.08] font-semibold tracking-[-0.035em] text-foreground sm:text-4xl">
+          How did you sleep?
+        </h1>
+        <p className="mt-3 max-w-sm text-sm leading-relaxed text-muted-foreground">
+          {selectedDateIsValid ? (
+            <>
+              {isEditingLoaded ? "Editing" : "Logging"}{" "}
+              <span className="font-medium text-foreground">
+                {formatSleepDateLong(selectedDate)}
+              </span>
+              .{" "}
+            </>
+          ) : (
+            "Choose a night to begin. "
+          )}
+          Calculations update as you type.
+        </p>
+      </section>
+
+      <PreviewStrip preview={preview} />
+
+      <form
+        noValidate
+        onSubmit={handleSubmit(onSubmit)}
+        className="mt-5 space-y-5"
+      >
+        <Card className="bg-card/85 ring-border">
+          <CardHeader>
+            <SectionHeader
+              icon={Moon}
+              title="Your night"
+              description="When you got into bed, how long it took to fall asleep, and when you got up."
+            />
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <FormInput
+              id="date"
+              label="Night of"
+              type="date"
+              max={yesterday}
+              hint="The evening you went to bed."
+              error={errors.date?.message}
+              {...dateField}
+            />
+
+            {willReplaceExisting && existingForDate ? (
+              <ReplaceNotice date={selectedDate} onLoad={handleLoadSaved} />
+            ) : null}
+
+            <div className={TWO_COLUMN_GRID}>
+              <FormInput
+                id="wentToBed"
+                label="Went to bed"
+                type="time"
+                error={errors.wentToBed?.message}
+                {...register("wentToBed")}
+              />
+              <FormInput
+                id="sleepLatencyMinutes"
+                label="Fell asleep after"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={1440}
+                step={1}
+                placeholder="e.g. 20"
+                unit="min"
+                error={errors.sleepLatencyMinutes?.message}
+                {...register("sleepLatencyMinutes", { valueAsNumber: true })}
+              />
+              <FormInput
+                id="wokeUpAt"
+                label="Final wake-up"
+                type="time"
+                error={errors.wokeUpAt?.message}
+                {...register("wokeUpAt")}
+              />
+              <FormInput
+                id="gotOutOfBedAt"
+                label="Got out of bed"
+                type="time"
+                error={errors.gotOutOfBedAt?.message}
+                {...register("gotOutOfBedAt")}
+              />
+            </div>
+
+            <div className="h-px bg-border" role="presentation" />
+
+            <div className={TWO_COLUMN_GRID}>
+              <FormInput
+                id="wakeUpCount"
+                label="Night wake-ups"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={100}
+                step={1}
+                placeholder="0"
+                error={errors.wakeUpCount?.message}
+                {...register("wakeUpCount", {
+                  valueAsNumber: true,
+                  onChange: (event) => {
+                    const nextCount = event.target.valueAsNumber;
+                    if (Number.isNaN(nextCount) || nextCount === 0) {
+                      setValue("wakeUpMinutes", 0, { shouldValidate: false });
+                    }
+                  },
+                })}
+              />
+              <FormInput
+                id="wakeUpMinutes"
+                label="Awake at night"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={1440}
+                step={1}
+                unit="min"
+                readOnly={noWakeUps}
+                hint={
+                  noWakeUps
+                    ? "Stays at 0 when there are no wake-ups."
+                    : undefined
+                }
+                error={errors.wakeUpMinutes?.message}
+                className={cn(noWakeUps && "bg-input/20")}
+                {...register("wakeUpMinutes", { valueAsNumber: true })}
+              />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-card/85 ring-border">
+          <CardHeader>
+            <SectionHeader
+              icon={HeartPulse}
+              title="How did it feel?"
+              description="Rate the quality of the night as a whole."
+            />
+          </CardHeader>
+          <CardContent>
+            <Controller
+              control={control}
+              name="sleepQuality"
+              render={({ field }) => {
+                const selected = Number.isFinite(field.value)
+                  ? field.value
+                  : null;
+
+                return (
+                  <div>
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                      <span
+                        id="sleepQuality-label"
+                        className="text-sm font-medium text-foreground"
+                      >
+                        Sleep quality
+                      </span>
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {selected
+                          ? `${selected}/5 · ${getSleepQualityLabel(selected)}`
+                          : "Choose 1–5"}
+                      </span>
+                    </div>
+
+                    <div
+                      role="radiogroup"
+                      aria-labelledby="sleepQuality-label"
+                      aria-invalid={errors.sleepQuality ? true : undefined}
+                      aria-describedby={
+                        errors.sleepQuality
+                          ? "sleepQuality-error"
+                          : "sleepQuality-scale"
+                      }
+                      className="mt-3 grid grid-cols-5 gap-2"
+                    >
+                      {QUALITY_SCORES.map((score) => {
+                        const checked = selected === score;
+
+                        return (
+                          <label
+                            key={score}
+                            className={cn(
+                              "flex h-14 cursor-pointer items-center justify-center rounded-2xl border text-lg font-semibold tabular-nums transition-all has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50",
+                              checked
+                                ? "border-primary bg-primary text-primary-foreground shadow-lg shadow-primary/10"
+                                : "border-border bg-background/40 text-foreground hover:bg-muted",
+                            )}
+                          >
+                            <input
+                              ref={score === 1 ? field.ref : undefined}
+                              type="radio"
+                              name={field.name}
+                              value={score}
+                              checked={checked}
+                              onChange={() => field.onChange(score)}
+                              onBlur={field.onBlur}
+                              className="sr-only"
+                            />
+                            {score}
+                          </label>
+                        );
+                      })}
+                    </div>
+
+                    <div
+                      id="sleepQuality-scale"
+                      className="mt-2.5 flex items-center justify-between text-[11px] font-medium text-muted-foreground"
+                    >
+                      <span>Very poor</span>
+                      <span>Very good</span>
+                    </div>
+
+                    {errors.sleepQuality ? (
+                      <p
+                        id="sleepQuality-error"
+                        role="alert"
+                        className="mt-2 text-[13px] leading-snug text-destructive"
+                      >
+                        {errors.sleepQuality.message}
+                      </p>
+                    ) : null}
+                  </div>
+                );
+              }}
+            />
+          </CardContent>
+        </Card>
+
+        <Card className="bg-card/85 ring-border">
+          <CardHeader>
+            <SectionHeader
+              icon={Coffee}
+              title="Before bedtime"
+              description="Everyday factors that can shape how the night goes."
+            />
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="rounded-2xl border border-border bg-background/35 p-4">
+              <div className="flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <Label
+                    id="caffeine-label"
+                    htmlFor="caffeine"
+                    className="text-[0.9375rem] leading-snug font-medium text-foreground"
+                  >
+                    Caffeine
+                  </Label>
+                  <p
+                    id="caffeine-hint"
+                    className="mt-1 text-xs leading-relaxed text-muted-foreground"
+                  >
+                    Coffee, tea, cola, or energy drinks.
+                  </p>
+                </div>
+                <Controller
+                  control={control}
+                  name="caffeine"
+                  render={({ field }) => (
+                    <Switch
+                      id="caffeine"
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                      onBlur={field.onBlur}
+                      ref={field.ref}
+                      aria-labelledby="caffeine-label"
+                      aria-describedby="caffeine-hint"
+                    />
+                  )}
+                />
+              </div>
+
+              {values.caffeine ? (
+                <div className="mt-4 border-t border-border/70 pt-4">
+                  <FormInput
+                    id="caffeineTime"
+                    label="Last caffeinated drink"
+                    type="time"
+                    optional
+                    error={errors.caffeineTime?.message}
+                    {...register("caffeineTime")}
+                  />
+                </div>
+              ) : null}
+            </div>
+
+            <div className="rounded-2xl border border-border bg-background/35 p-4">
+              <div className="flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <Label
+                    id="napTaken-label"
+                    htmlFor="napTaken"
+                    className="text-[0.9375rem] leading-snug font-medium text-foreground"
+                  >
+                    Nap taken
+                  </Label>
+                  <p
+                    id="napTaken-hint"
+                    className="mt-1 text-xs leading-relaxed text-muted-foreground"
+                  >
+                    Any daytime nap before this night.
+                  </p>
+                </div>
+                <Controller
+                  control={control}
+                  name="napTaken"
+                  render={({ field }) => (
+                    <Switch
+                      id="napTaken"
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                      onBlur={field.onBlur}
+                      ref={field.ref}
+                      aria-labelledby="napTaken-label"
+                      aria-describedby="napTaken-hint"
+                    />
+                  )}
+                />
+              </div>
+
+              {values.napTaken ? (
+                <div className="mt-4 border-t border-border/70 pt-4">
+                  <FormInput
+                    id="napMinutes"
+                    label="Nap length"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={720}
+                    step={1}
+                    placeholder="e.g. 30"
+                    unit="min"
+                    error={errors.napMinutes?.message}
+                    {...register("napMinutes", { valueAsNumber: true })}
+                  />
+                </div>
+              ) : null}
+            </div>
+
+            <div className={TWO_COLUMN_GRID}>
+              <FormInput
+                id="lastMealTime"
+                label="Last meal"
+                type="time"
+                optional
+                error={errors.lastMealTime?.message}
+                {...register("lastMealTime")}
+              />
+              <FormInput
+                id="screensUntil"
+                label="Screens until"
+                type="time"
+                optional
+                error={errors.screensUntil?.message}
+                {...register("screensUntil")}
+              />
+            </div>
+
+            <div className="pt-1">
+              <Controller
+                control={control}
+                name="stressLevel"
+                render={({ field }) => (
+                  <div>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <span
+                          id="stressLevel-label"
+                          className="block text-sm font-medium text-foreground"
+                        >
+                          Stress level
+                        </span>
+                        <p
+                          id="stressLevel-hint"
+                          className="mt-0.5 text-xs leading-relaxed text-muted-foreground"
+                        >
+                          How wound up did you feel before bed?
+                        </p>
+                      </div>
+                      <span className="inline-flex h-9 min-w-14 shrink-0 items-center justify-center gap-0.5 rounded-full border border-primary/25 bg-primary/10 px-3 text-base font-semibold text-primary tabular-nums">
+                        {field.value}
+                        <span className="text-xs font-medium text-muted-foreground">
+                          /10
+                        </span>
+                      </span>
+                    </div>
+
+                    <div className="mt-3">
+                      <Slider
+                        value={[field.value]}
+                        min={1}
+                        max={10}
+                        step={1}
+                        onValueChange={(value) =>
+                          field.onChange(
+                            Array.isArray(value) ? value[0] : value,
+                          )
+                        }
+                        thumbAriaLabel="Stress level"
+                        thumbAriaValueText={(_, value) =>
+                          `${value} out of 10`
+                        }
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between text-[11px] font-medium text-muted-foreground">
+                      <span>Calm</span>
+                      <span>Very stressed</span>
+                    </div>
+                  </div>
+                )}
+              />
+            </div>
+          </CardContent>
+        </Card>
+
+        <div className="space-y-3 pt-1">
+          <Button
+            type="submit"
+            size="lg"
+            disabled={isSubmitting}
+            className="h-14 w-full rounded-2xl text-[0.95rem] font-semibold shadow-lg shadow-primary/10"
+          >
+            {isSubmitting ? (
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Check className="size-4" strokeWidth={2.5} aria-hidden="true" />
+            )}
+            {submitLabel}
+          </Button>
+          <p className="flex items-center justify-center gap-1.5 text-center text-xs leading-relaxed text-muted-foreground">
+            <ShieldCheck className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+            Saved only on this device. You can edit this night later.
+          </p>
+        </div>
+      </form>
+    </>
+  );
+}
+
+/**
+ * Entry point for `/log`. Waits for the persisted store before mounting the
+ * form so a saved night can be loaded directly into the fields.
+ */
+export function LogForm() {
+  const searchParams = useSearchParams();
+  const hasHydrated = useSleepStore((state) => state.hasHydrated);
+  const logs = useSleepStore((state) => state.logs);
+
+  if (!hasHydrated) {
+    return <LogFormSkeleton />;
+  }
+
+  const initialDate = resolveInitialDate(searchParams.get("date"));
+
+  return (
+    <LogFormFields
+      key={initialDate}
+      initialDate={initialDate}
+      logs={logs}
+    />
+  );
+}

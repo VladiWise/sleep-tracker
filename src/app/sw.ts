@@ -21,6 +21,28 @@ const serwist = new Serwist({
   runtimeCaching: defaultCache,
   fallbacks: {
     entries: [
+      // Offline document navigations get the matching precached app shell.
+      // Matching on pathname (not the full URL) means query-string deep links
+      // such as /log?date=2026-12-22 still open the form from the precache.
+      {
+        url: "/log",
+        matcher({ request }) {
+          return (
+            request.destination === "document" &&
+            new URL(request.url).pathname === "/log"
+          );
+        },
+      },
+      {
+        url: "/",
+        matcher({ request }) {
+          return (
+            request.destination === "document" &&
+            new URL(request.url).pathname === "/"
+          );
+        },
+      },
+      // Any other uncached page falls back to the friendly offline screen.
       {
         url: "/~offline",
         matcher({ request }) {

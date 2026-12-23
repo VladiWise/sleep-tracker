@@ -3,6 +3,7 @@ import { Inter } from "next/font/google";
 import "./globals.css";
 import { PwaProvider } from "@/components/pwa/pwa-provider";
 import { StoreHydrator } from "@/components/store-hydrator";
+import { Toaster } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
 
 const inter = Inter({
@@ -62,6 +63,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <PwaProvider>
           <StoreHydrator />
           {children}
+          <Toaster position="top-center" />
         </PwaProvider>
       </body>
     </html>

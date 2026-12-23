@@ -10,9 +10,24 @@ backend: all logs stay on the device.
 
 ## Status
 
-**Phase 1 complete** — project foundation, PWA shell, data layer, and CBT-I
-calculations. Dashboard, log form, trends, history, and CSV export arrive in
-later phases.
+**Phases 1–2 complete** — project foundation, PWA shell, data layer, CBT-I
+calculations, mobile app shell, dashboard summary, and validated sleep log
+form. Trend charts, history, and CSV export arrive in later phases.
+
+## What works now
+
+- **Dashboard (`/`)** — last night's Sleep Efficiency, Total Sleep Time, and
+  quality, with time in bed, sleep latency, WASO, and wake-up count. Empty
+  state when no nights are logged yet.
+- **Log form (`/log`)** — mobile-first entry for the night-of date, sleep
+  window, wake-ups, quality (1–5), and pre-bedtime factors (caffeine, nap, last
+  meal, screens, stress 1–10). Shows Time in Bed, TST, and Sleep Efficiency
+  live as you type.
+- **Edit a night** — open `/log?date=YYYY-MM-DD` or use the dashboard edit
+  button. Changing the date field to a night that already has a log warns
+  before replacing it and offers to load the saved entry instead.
+- **Installable offline PWA** — dark, high-contrast UI with a floating bottom
+  tab bar; `~offline` fallback for pages that aren't available offline.
 
 ## Commands
 
@@ -51,19 +66,31 @@ requires the app to be served over HTTPS (or localhost).
 ```text
 src/
   app/
-    layout.tsx                    # dark theme default, metadata, providers
-    page.tsx                      # Phase 1 foundation screen (placeholder)
+    layout.tsx                    # dark theme default, metadata, providers, toaster
     globals.css                   # Tailwind v4 + preset theme + contrast overrides
-    sw.ts                         # Serwist service worker
-    serwist/[path]/route.ts       # builds /serwist/sw.js at build time
+    sw.ts                         # Serwist service worker + route-aware offline fallbacks
+    serwist/[path]/route.ts       # builds /serwist/sw.js and precaches app shells
     ~offline/page.tsx             # static offline fallback
+    (app)/
+      layout.tsx                  # mobile app shell with bottom navigation
+      page.tsx                    # dashboard
+      log/page.tsx                # sleep log form
   components/
+    app-shell.tsx                 # page frame, backgrounds, bottom nav
+    app-header.tsx                # brand header + optional action
+    bottom-nav.tsx                # floating Dashboard / Log sleep tabs
+    dashboard/
+      dashboard-view.tsx          # hydrated dashboard, empty state, skeleton
+      summary-card.tsx            # last night's efficiency ring, TST, quality
+    log/
+      form-input.tsx              # labelled input with units, hints, errors
+      log-form.tsx                # validated form, live preview, edit flow
     pwa/pwa-provider.tsx          # production-only Serwist registration
     store-hydrator.tsx            # rehydrates the persisted store after mount
-    store-status.tsx              # live local-store status readout
     ui/                           # shadcn/ui components (Base UI)
   lib/
     cbt-i.ts                      # time/date helpers + CBT-I calculations
+    sleep-display.ts              # date, quality, and efficiency display helpers
     sleep-log.ts                  # Zod schema + normalization/sanitization
     utils.ts                      # shadcn cn re-export
   store/
@@ -82,15 +109,15 @@ public/
 - `@serwist/turbopack` is Serwist's Turbopack integration for Next.js. Version
   9.6 currently requires Next.js's previous caching model, so `cacheComponents`
   is disabled in `next.config.ts`.
-- The offline page is precached; static assets and visited pages are handled by
-  Serwist's `defaultCache`. Uncached document navigations fall back to
-  `/~offline`.
+- The `/`, `/log`, and `/~offline` routes are precached, so the dashboard and
+  log form open offline even on a fresh install. Query-string deep links such
+  as `/log?date=2026-12-22` resolve to the precached `/log` shell, and unknown
+  pages fall back to `/~offline`.
+- Static assets and runtime data are handled by Serwist's `defaultCache`.
 - `next build` generates `/serwist/sw.js` from `src/app/sw.ts`.
 
 ## Roadmap
 
-- **Phase 2:** mobile layout + dark theme, validated sleep log form, dashboard
-  summary cards.
-- **Phase 3:** Recharts 14-day Sleep Efficiency and Sleep Quality trends.
-- **Phase 4:** history list, edit/delete, CSV export for sharing with a
-  therapist.
+- **Phase 3:** Recharts 14-day Sleep Efficiency and Sleep Quality trends on the
+  dashboard.
+- **Phase 4:** history list, delete, CSV export for sharing with a therapist.
