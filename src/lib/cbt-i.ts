@@ -1,0 +1,122 @@
+import type { SleepLogInput, SleepMetrics } from "@/types/sleep";
+
+export const MINUTES_PER_DAY = 24 * 60;
+
+const CLOCK_TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** True when `value` is a valid 24-hour wall-clock time in `HH:mm` format. */
+export function isValidClockTime(value: string): boolean {
+  return CLOCK_TIME_PATTERN.test(value);
+}
+
+/**
+ * Convert `HH:mm` to minutes since midnight.
+ * Throws a RangeError for malformed times; validate with Zod first at
+ * system boundaries.
+ */
+export function parseTimeToMinutes(time: string): number {
+  const match = CLOCK_TIME_PATTERN.exec(time);
+  if (!match) {
+    throw new RangeError(`Invalid time "${time}". Expected HH:mm.`);
+  }
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+/**
+ * Minutes elapsed from `start` to `end`, wrapping across midnight.
+ * `23:00` to `07:00` is 480; identical times produce 0.
+ */
+export function elapsedMinutes(start: string, end: string): number {
+  return (
+    (parseTimeToMinutes(end) - parseTimeToMinutes(start) + MINUTES_PER_DAY) %
+    MINUTES_PER_DAY
+  );
+}
+
+/** True when `value` is a real calendar date in `YYYY-MM-DD` format. */
+export function isValidDateString(value: string): boolean {
+  const match = DATE_PATTERN.exec(value);
+  if (!match) return false;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (year < 1900) return false;
+
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
+/** Format a Date as a `YYYY-MM-DD` string in the device's local timezone. */
+export function toLocalDateString(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/** Local date string shifted by a whole number of days from `now`. */
+export function getLocalDateOffset(
+  daysOffset: number,
+  now: Date = new Date(),
+): string {
+  return toLocalDateString(
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() + daysOffset),
+  );
+}
+
+/**
+ * The default night-of date for a form opened today: yesterday's local date,
+ * because last night started on the previous evening.
+ */
+export function getYesterdayDateString(now: Date = new Date()): string {
+  return getLocalDateOffset(-1, now);
+}
+
+/** Human-friendly duration such as `7h 10m`, `8h`, `45m`, or `0m`. */
+export function formatDuration(minutes: number): string {
+  const total = Math.max(0, Math.round(minutes));
+  const hours = Math.floor(total / 60);
+  const remainder = total % 60;
+
+  if (hours === 0) return `${remainder}m`;
+  if (remainder === 0) return `${hours}h`;
+  return `${hours}h ${remainder}m`;
+}
+
+/**
+ * Automatic CBT-I calculations for a single night.
+ *
+ * - Time in Bed = got out of bed − went to bed (wrapping across midnight)
+ * - Total Sleep Time = Time in Bed − (Sleep Latency + Wake Up Duration)
+ * - Sleep Efficiency = (Total Sleep Time / Time in Bed) × 100
+ *
+ * Sleep efficiency is rounded to one decimal place for display. Total sleep
+ * time is floored at zero defensively; valid schema-checked logs never go
+ * below zero. Note that, per this app's requested formula, TST does not
+ * subtract the gap between final wake-up and getting out of bed.
+ */
+export function calculateSleepMetrics(
+  log: Pick<
+    SleepLogInput,
+    "wentToBed" | "sleepLatencyMinutes" | "wakeUpMinutes" | "gotOutOfBedAt"
+  >,
+): SleepMetrics {
+  const timeInBedMinutes = elapsedMinutes(log.wentToBed, log.gotOutOfBedAt);
+  const totalSleepMinutes = Math.max(
+    0,
+    timeInBedMinutes - log.sleepLatencyMinutes - log.wakeUpMinutes,
+  );
+
+  const sleepEfficiency =
+    timeInBedMinutes > 0
+      ? Math.round((totalSleepMinutes / timeInBedMinutes) * 1000) / 10
+      : 0;
+
+  return { timeInBedMinutes, totalSleepMinutes, sleepEfficiency };
+}

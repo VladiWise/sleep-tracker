@@ -1,0 +1,96 @@
+"use client";
+
+import { create } from "zustand";
+import { createJSONStorage, persist } from "zustand/middleware";
+import {
+  parseSleepLogInput,
+  sanitizePersistedSleepLogs,
+} from "@/lib/sleep-log";
+import type { SleepLog, SleepLogInput } from "@/types/sleep";
+
+export const SLEEP_STORE_NAME = "sleep-tracker";
+export const SLEEP_STORE_VERSION = 1;
+
+export interface SleepState {
+  /** All saved nights, keyed by their night-of `date`. Never contains metrics. */
+  logs: Record<string, SleepLog>;
+  /** False during SSR and until the persisted store has been read on the client. */
+  hasHydrated: boolean;
+  setHasHydrated: (hasHydrated: boolean) => void;
+  /**
+   * Validate and upsert one night, keyed by `date`.
+   * Preserves `createdAt` when updating an existing night.
+   * Throws ZodError when the input is invalid.
+   */
+  saveLog: (input: SleepLogInput) => void;
+  removeLog: (date: string) => void;
+  clearLogs: () => void;
+}
+
+type PersistedSleepState = Pick<SleepState, "logs">;
+
+/**
+ * Local-only sleep log store persisted to localStorage.
+ *
+ * Hydration is manual (`skipHydration`) and triggered by `<StoreHydrator />`
+ * after mount so server-rendered markup and the first client render match.
+ * Selectors should return primitives or stable references; derive sorted
+ * arrays and metrics inside components with `useMemo`.
+ */
+export const useSleepStore = create<SleepState>()(
+  persist<SleepState, [], [], PersistedSleepState>(
+    (set) => ({
+      logs: {},
+      hasHydrated: false,
+      setHasHydrated: (hasHydrated) => set({ hasHydrated }),
+
+      saveLog: (input) => {
+        const parsed = parseSleepLogInput(input);
+
+        set((state) => {
+          const existing = state.logs[parsed.date];
+          const now = new Date().toISOString();
+
+          return {
+            logs: {
+              ...state.logs,
+              [parsed.date]: {
+                ...parsed,
+                createdAt: existing?.createdAt ?? now,
+                updatedAt: now,
+              },
+            },
+          };
+        });
+      },
+
+      removeLog: (date) =>
+        set((state) => {
+          if (!(date in state.logs)) return state;
+
+          const logs = { ...state.logs };
+          delete logs[date];
+          return { logs };
+        }),
+
+      clearLogs: () => set({ logs: {} }),
+    }),
+    {
+      name: SLEEP_STORE_NAME,
+      version: SLEEP_STORE_VERSION,
+      storage: createJSONStorage(() => window.localStorage),
+      skipHydration: true,
+      partialize: (state) => ({ logs: state.logs }),
+      merge: (persistedState, currentState) => {
+        const persisted = persistedState as
+          | Partial<PersistedSleepState>
+          | undefined;
+
+        return {
+          ...currentState,
+          logs: sanitizePersistedSleepLogs(persisted?.logs),
+        };
+      },
+    },
+  ),
+);

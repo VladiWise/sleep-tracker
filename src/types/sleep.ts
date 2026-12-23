@@ -1,0 +1,68 @@
+/**
+ * Raw, user-entered sleep diary row.
+ *
+ * Everything is a flat scalar (or nullable scalar) so the store can be
+ * serialized directly to CSV later. Derived values live in `SleepMetrics`.
+ * Clock times are local wall-clock values in 24-hour `HH:mm` format.
+ */
+export interface SleepLogInput {
+  /**
+   * Night-of sleep date (`YYYY-MM-DD`): the calendar date of the evening the
+   * night starts. For example, the night of Monday the 22nd is `2026-12-22`,
+   * even if you got into bed after midnight or woke up on the 23rd.
+   */
+  date: string;
+
+  /** Time you got into bed and tried to sleep. */
+  wentToBed: string;
+
+  /** Minutes from getting into bed to falling asleep (sleep onset latency). */
+  sleepLatencyMinutes: number;
+
+  /** Final wake-up time for the day. */
+  wokeUpAt: string;
+
+  /** Number of times you woke up after initially falling asleep. */
+  wakeUpCount: number;
+
+  /** Total minutes spent awake during those awakenings (WASO). */
+  wakeUpMinutes: number;
+
+  /** Time you got out of bed for the day. */
+  gotOutOfBedAt: string;
+
+  /** Self-rated sleep quality, integer 1 (very poor) to 5 (very good). */
+  sleepQuality: number;
+
+  // Pre-bedtime factors, all for the same night-of date.
+  caffeine: boolean;
+  /** Time of the last caffeinated drink; optional even when caffeine is true. */
+  caffeineTime: string | null;
+  napTaken: boolean;
+  /** Nap duration in minutes; required when `napTaken` is true, else null. */
+  napMinutes: number | null;
+  /** Time of the last meal; optional. */
+  lastMealTime: string | null;
+  /** Time screens were last used before bed; optional. */
+  screensUntil: string | null;
+  /** Self-rated stress level, integer 1 (low) to 10 (high). */
+  stressLevel: number;
+}
+
+/** A persisted sleep log: the raw inputs plus local timestamps. */
+export interface SleepLog extends SleepLogInput {
+  /** ISO timestamp of when this night was first saved. */
+  createdAt: string;
+  /** ISO timestamp of the most recent save for this night. */
+  updatedAt: string;
+}
+
+/** CBT-I calculations derived from the raw inputs (never persisted). */
+export interface SleepMetrics {
+  /** Time from getting into bed to getting out of bed, in minutes. */
+  timeInBedMinutes: number;
+  /** Time in bed minus sleep latency and wake-up duration, in minutes. */
+  totalSleepMinutes: number;
+  /** Total sleep time divided by time in bed, as a percentage (1 decimal). */
+  sleepEfficiency: number;
+}

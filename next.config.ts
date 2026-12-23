@@ -1,9 +1,10 @@
 import type { NextConfig } from "next";
+import { withSerwist } from "@serwist/turbopack";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  // Serwist's Turbopack integration (v9.6) relies on the route segment config
+  // that Cache Components removes. Keep it off until Serwist supports it.
+  cacheComponents: false,
   turbopack: {
     rules: {
       "*.css": {
@@ -14,4 +15,4 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default withSerwist(nextConfig);
