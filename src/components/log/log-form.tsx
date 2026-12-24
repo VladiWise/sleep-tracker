@@ -32,7 +32,6 @@ import {
 } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import {
   calculateSleepMetrics,
@@ -41,6 +40,7 @@ import {
   getYesterdayDateString,
   isValidClockTime,
   isValidDateString,
+  toLocalDateString,
 } from "@/lib/cbt-i";
 import {
   DAY_TYPE_META,
@@ -59,6 +59,7 @@ import type {
 } from "@/types/sleep";
 
 const QUALITY_SCORES = [1, 2, 3, 4, 5] as const;
+const STRESS_SCORES = Array.from({ length: 10 }, (_, index) => index + 1);
 const DAY_TYPES: readonly DayType[] = ["workday", "dayOff"];
 const TWO_COLUMN_GRID =
   "grid grid-cols-1 gap-4 min-[360px]:grid-cols-2 min-[360px]:gap-x-3";
@@ -94,8 +95,8 @@ const EMPTY_FORM_VALUES = {
   wentToBed: "",
   fellAsleepAt: "",
   wokeUpAt: "",
-  wakeUpCount: 0,
-  wakeUpMinutes: 0,
+  wakeUpCount: Number.NaN,
+  wakeUpMinutes: Number.NaN,
   gotOutOfBedAt: "",
   sleepQuality: Number.NaN,
   caffeine: false,
@@ -104,7 +105,7 @@ const EMPTY_FORM_VALUES = {
   napMinutes: Number.NaN,
   lastMealTime: "",
   screensUntil: "",
-  stressLevel: 5,
+  stressLevel: Number.NaN,
   beforeBedNotes: "",
 } satisfies LogFormValues;
 
@@ -113,21 +114,21 @@ function toFormValues(log: SleepLog | undefined, date: string): LogFormValues {
 
   return {
     date: log.date,
-    dayType: log.dayType,
-    wentToBed: log.wentToBed,
-    fellAsleepAt: log.fellAsleepAt,
-    wokeUpAt: log.wokeUpAt,
-    wakeUpCount: log.wakeUpCount,
-    wakeUpMinutes: log.wakeUpMinutes,
-    gotOutOfBedAt: log.gotOutOfBedAt,
-    sleepQuality: log.sleepQuality,
+    dayType: log.dayType ?? "",
+    wentToBed: log.wentToBed ?? "",
+    fellAsleepAt: log.fellAsleepAt ?? "",
+    wokeUpAt: log.wokeUpAt ?? "",
+    wakeUpCount: log.wakeUpCount ?? Number.NaN,
+    wakeUpMinutes: log.wakeUpMinutes ?? Number.NaN,
+    gotOutOfBedAt: log.gotOutOfBedAt ?? "",
+    sleepQuality: log.sleepQuality ?? Number.NaN,
     caffeine: log.caffeine,
     caffeineTime: log.caffeineTime ?? "",
     napTaken: log.napTaken,
     napMinutes: log.napMinutes ?? Number.NaN,
     lastMealTime: log.lastMealTime ?? "",
     screensUntil: log.screensUntil ?? "",
-    stressLevel: log.stressLevel,
+    stressLevel: log.stressLevel ?? Number.NaN,
     beforeBedNotes: log.beforeBedNotes ?? "",
   };
 }
@@ -136,24 +137,28 @@ function emptyToNull(value: string): string | null {
   return value.trim() === "" ? null : value;
 }
 
+function finiteToNull(value: number): number | null {
+  return Number.isFinite(value) ? value : null;
+}
+
 function toSleepLogInput(values: LogFormValues): SleepLogInput {
   return {
     date: values.date,
-    dayType: values.dayType as DayType,
-    wentToBed: values.wentToBed,
-    fellAsleepAt: values.fellAsleepAt,
-    wokeUpAt: values.wokeUpAt,
-    wakeUpCount: values.wakeUpCount,
-    wakeUpMinutes: values.wakeUpMinutes,
-    gotOutOfBedAt: values.gotOutOfBedAt,
-    sleepQuality: values.sleepQuality,
+    dayType: values.dayType === "" ? null : values.dayType,
+    wentToBed: emptyToNull(values.wentToBed),
+    fellAsleepAt: emptyToNull(values.fellAsleepAt),
+    wokeUpAt: emptyToNull(values.wokeUpAt),
+    wakeUpCount: finiteToNull(values.wakeUpCount),
+    wakeUpMinutes: finiteToNull(values.wakeUpMinutes),
+    gotOutOfBedAt: emptyToNull(values.gotOutOfBedAt),
+    sleepQuality: finiteToNull(values.sleepQuality),
     caffeine: values.caffeine,
     caffeineTime: values.caffeine ? emptyToNull(values.caffeineTime) : null,
     napTaken: values.napTaken,
-    napMinutes: values.napTaken ? values.napMinutes : null,
+    napMinutes: values.napTaken ? finiteToNull(values.napMinutes) : null,
     lastMealTime: emptyToNull(values.lastMealTime),
     screensUntil: emptyToNull(values.screensUntil),
-    stressLevel: values.stressLevel,
+    stressLevel: finiteToNull(values.stressLevel),
     beforeBedNotes: emptyToNull(values.beforeBedNotes),
   };
 }
@@ -168,14 +173,14 @@ const logFormResolver: Resolver<LogFormValues> = (values) => {
 
   if (
     isValidDateString(candidate.date) &&
-    candidate.date > getYesterdayDateString()
+    candidate.date > toLocalDateString()
   ) {
     return {
       values: {},
       errors: {
         date: {
           type: "validate",
-          message: "Choose last night or an earlier night.",
+          message: "Choose today or an earlier night.",
         },
       },
     };
@@ -248,11 +253,12 @@ function calculatePreview(values: LogFormValues): SleepMetrics | null {
 
 function resolveInitialDate(requestedDate: string | null): string {
   const yesterday = getYesterdayDateString();
+  const today = toLocalDateString();
 
   if (
     requestedDate &&
     isValidDateString(requestedDate) &&
-    requestedDate <= yesterday
+    requestedDate <= today
   ) {
     return requestedDate;
   }
@@ -417,7 +423,7 @@ function LogFormFields({
     ...toFormValues(initialLog, initialDate),
     ...watchedValues,
   };
-  const yesterday = getYesterdayDateString();
+  const today = toLocalDateString();
 
   const selectedDate = values.date;
   const selectedDateIsValid = isValidDateString(selectedDate);
@@ -426,8 +432,9 @@ function LogFormFields({
     loadedDate !== null && loadedDate === selectedDate && Boolean(existingForDate);
 
   const preview = calculatePreview(values);
-  const noWakeUps =
-    !Number.isFinite(values.wakeUpCount) || values.wakeUpCount === 0;
+  const wakeUpCountMissing = !Number.isFinite(values.wakeUpCount);
+  const noWakeUps = values.wakeUpCount === 0;
+  const wakeUpMinutesLocked = wakeUpCountMissing || noWakeUps;
 
   const submitLabel = isEditingLoaded ? "Save changes" : "Save night";
 
@@ -457,12 +464,15 @@ function LogFormFields({
   function onSubmit(formValues: LogFormValues) {
     const input = toSleepLogInput(formValues);
     const existed = Boolean(logs[input.date]);
+    const inProgress = calculateSleepMetrics(input) === null;
 
     saveLog(input);
     setLoadedDate(input.date);
 
     toast.success(existed ? "Night updated" : "Night saved", {
-      description: `Night of ${formatSleepDateLong(input.date)}`,
+      description: inProgress
+        ? `Night of ${formatSleepDateLong(input.date)} — saved in progress. Finish the rest when you wake up.`
+        : `Night of ${formatSleepDateLong(input.date)}`,
     });
 
     router.replace("/");
@@ -491,17 +501,31 @@ function LogFormFields({
           ) : (
             "Choose a night to begin. "
           )}
-          Calculations update as you type.
+          Fill in what you know now and finish the rest after you wake up.
         </p>
       </section>
-
-      <PreviewStrip preview={preview} />
 
       <form
         noValidate
         onSubmit={handleSubmit(onSubmit)}
-        className="mt-5 space-y-5"
+        className="space-y-5"
       >
+        <Card className="bg-card/85 ring-border">
+          <CardContent>
+            <FormInput
+              id="date"
+              label="Night of"
+              type="date"
+              max={today}
+              hint="The evening you went to bed. Pick today to save before bed."
+              error={errors.date?.message}
+              {...dateField}
+            />
+          </CardContent>
+        </Card>
+
+        <PreviewStrip preview={preview} />
+
         <Card className="bg-card/85 ring-border">
           <CardHeader>
             <SectionHeader
@@ -635,55 +659,119 @@ function LogFormFields({
               <Controller
                 control={control}
                 name="stressLevel"
-                render={({ field }) => (
-                  <div>
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0">
+                render={({ field }) => {
+                  const selected = Number.isFinite(field.value)
+                    ? field.value
+                    : null;
+
+                  return (
+                    <div>
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                         <span
                           id="stressLevel-label"
                           className="block text-sm font-medium text-foreground"
                         >
                           Stress level
                         </span>
-                        <p
-                          id="stressLevel-hint"
-                          className="mt-0.5 text-xs leading-relaxed text-muted-foreground"
-                        >
-                          How wound up did you feel before bed?
-                        </p>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {selected ? (
+                            <button
+                              type="button"
+                              onClick={() => field.onChange(Number.NaN)}
+                              aria-label="Clear stress level"
+                              className="rounded-full px-2 py-1.5 text-[11px] font-medium text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                            >
+                              Clear
+                            </button>
+                          ) : null}
+                          <span
+                            className={cn(
+                              "inline-flex h-9 min-w-14 shrink-0 items-center justify-center rounded-full border px-3 tabular-nums",
+                              selected
+                                ? "gap-0.5 border-primary/25 bg-primary/10 text-base font-semibold text-primary"
+                                : "border-border bg-background/40 text-xs font-medium text-muted-foreground",
+                            )}
+                          >
+                            {selected ? (
+                              <>
+                                {selected}
+                                <span className="text-xs font-medium text-muted-foreground">
+                                  /10
+                                </span>
+                              </>
+                            ) : (
+                              "Choose 1–10"
+                            )}
+                          </span>
+                        </div>
                       </div>
-                      <span className="inline-flex h-9 min-w-14 shrink-0 items-center justify-center gap-0.5 rounded-full border border-primary/25 bg-primary/10 px-3 text-base font-semibold text-primary tabular-nums">
-                        {field.value}
-                        <span className="text-xs font-medium text-muted-foreground">
-                          /10
-                        </span>
-                      </span>
-                    </div>
+                      <p
+                        id="stressLevel-hint"
+                        className="mt-0.5 text-xs leading-relaxed text-muted-foreground"
+                      >
+                        How wound up did you feel before bed?
+                      </p>
 
-                    <div className="mt-3">
-                      <Slider
-                        value={[field.value]}
-                        min={1}
-                        max={10}
-                        step={1}
-                        onValueChange={(value) =>
-                          field.onChange(
-                            Array.isArray(value) ? value[0] : value,
-                          )
+                      <div
+                        role="radiogroup"
+                        aria-labelledby="stressLevel-label"
+                        aria-invalid={errors.stressLevel ? true : undefined}
+                        aria-describedby={
+                          errors.stressLevel
+                            ? "stressLevel-error"
+                            : "stressLevel-hint stressLevel-scale"
                         }
-                        thumbAriaLabel="Stress level"
-                        thumbAriaValueText={(_, value) =>
-                          `${value} out of 10`
-                        }
-                      />
-                    </div>
+                        className="mt-3 grid grid-cols-5 gap-2"
+                      >
+                        {STRESS_SCORES.map((score) => {
+                          const checked = selected === score;
 
-                    <div className="flex items-center justify-between text-[11px] font-medium text-muted-foreground">
-                      <span>Calm</span>
-                      <span>Very stressed</span>
+                          return (
+                            <label
+                              key={score}
+                              className={cn(
+                                "flex h-12 cursor-pointer items-center justify-center rounded-2xl border text-base font-semibold tabular-nums transition-all has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50",
+                                checked
+                                  ? "border-primary bg-primary text-primary-foreground shadow-lg shadow-primary/10"
+                                  : "border-border bg-background/40 text-foreground hover:bg-muted",
+                              )}
+                            >
+                              <input
+                                ref={score === 1 ? field.ref : undefined}
+                                type="radio"
+                                name={field.name}
+                                value={score}
+                                checked={checked}
+                                onChange={() => field.onChange(score)}
+                                onBlur={field.onBlur}
+                                className="sr-only"
+                              />
+                              {score}
+                            </label>
+                          );
+                        })}
+                      </div>
+
+                      <div
+                        id="stressLevel-scale"
+                        className="mt-2.5 flex items-center justify-between text-[11px] font-medium text-muted-foreground"
+                      >
+                        <span>Calm</span>
+                        <span>Very stressed</span>
+                      </div>
+
+                      {errors.stressLevel ? (
+                        <p
+                          id="stressLevel-error"
+                          role="alert"
+                          className="mt-2 text-[13px] leading-snug text-destructive"
+                        >
+                          {errors.stressLevel.message}
+                        </p>
+                      ) : null}
                     </div>
-                  </div>
-                )}
+                  );
+                }}
               />
             </div>
 
@@ -739,20 +827,10 @@ function LogFormFields({
             <SectionHeader
               icon={Moon}
               title="Your night"
-              description="When you got into bed, when you fell asleep, and when you got up."
+              description="When you got into bed, fell asleep, and woke up. Add what you know now and finish the rest later."
             />
           </CardHeader>
           <CardContent className="space-y-4">
-            <FormInput
-              id="date"
-              label="Night of"
-              type="date"
-              max={yesterday}
-              hint="The evening you went to bed."
-              error={errors.date?.message}
-              {...dateField}
-            />
-
             <Controller
               control={control}
               name="dayType"
@@ -765,9 +843,20 @@ function LogFormFields({
                     >
                       Day type
                     </span>
-                    <span className="text-[11px] text-muted-foreground">
-                      For this sleep date
-                    </span>
+                    {field.value ? (
+                      <button
+                        type="button"
+                        onClick={() => field.onChange("")}
+                        aria-label="Clear day type"
+                        className="rounded-full px-2 py-1 text-[11px] font-medium text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                      >
+                        Clear
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-muted-foreground">
+                        Optional · for this sleep date
+                      </span>
+                    )}
                   </div>
 
                   <div
@@ -829,7 +918,8 @@ function LogFormFields({
                       id="dayType-hint"
                       className="mt-2 text-xs leading-relaxed text-muted-foreground"
                     >
-                      Shown in the day-type strip below your 4-week charts.
+                      Optional — shown in the day-type strip below your 4-week
+                      charts.
                     </p>
                   )}
                 </div>
@@ -884,7 +974,11 @@ function LogFormFields({
                   valueAsNumber: true,
                   onChange: (event) => {
                     const nextCount = event.target.valueAsNumber;
-                    if (Number.isNaN(nextCount) || nextCount === 0) {
+                    if (Number.isNaN(nextCount)) {
+                      setValue("wakeUpMinutes", Number.NaN, {
+                        shouldValidate: false,
+                      });
+                    } else if (nextCount === 0) {
                       setValue("wakeUpMinutes", 0, { shouldValidate: false });
                     }
                   },
@@ -899,14 +993,16 @@ function LogFormFields({
                 max={1440}
                 step={1}
                 unit="min"
-                readOnly={noWakeUps}
+                readOnly={wakeUpMinutesLocked}
                 hint={
                   noWakeUps
                     ? "Stays at 0 when there are no wake-ups."
-                    : undefined
+                    : wakeUpCountMissing
+                      ? "Enter night wake-ups first."
+                      : undefined
                 }
                 error={errors.wakeUpMinutes?.message}
-                className={cn(noWakeUps && "bg-input/20")}
+                className={cn(wakeUpMinutesLocked && "bg-input/20")}
                 {...register("wakeUpMinutes", { valueAsNumber: true })}
               />
             </div>
@@ -939,11 +1035,23 @@ function LogFormFields({
                       >
                         Sleep quality
                       </span>
-                      <span className="text-xs font-medium text-muted-foreground">
-                        {selected
-                          ? `${selected}/5 · ${getSleepQualityLabel(selected)}`
-                          : "Choose 1–5"}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {selected ? (
+                          <button
+                            type="button"
+                            onClick={() => field.onChange(Number.NaN)}
+                            aria-label="Clear sleep quality"
+                            className="rounded-full px-2 py-1 text-[11px] font-medium text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                          >
+                            Clear
+                          </button>
+                        ) : null}
+                        <span className="text-xs font-medium text-muted-foreground">
+                          {selected
+                            ? `${selected}/5 · ${getSleepQualityLabel(selected)}`
+                            : "Choose 1–5"}
+                        </span>
+                      </div>
                     </div>
 
                     <div
@@ -1026,7 +1134,7 @@ function LogFormFields({
           </Button>
           <p className="flex items-center justify-center gap-1.5 text-center text-xs leading-relaxed text-muted-foreground">
             <ShieldCheck className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-            Saved only on this device. You can edit this night later.
+            Saved only on this device. Save anytime and finish the rest later.
           </p>
         </div>
       </form>

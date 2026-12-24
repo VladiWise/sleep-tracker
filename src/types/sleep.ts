@@ -6,7 +6,9 @@ export type DayType = "workday" | "dayOff";
  *
  * Everything is a flat scalar (or nullable scalar) so the store can be
  * serialized directly to CSV later. Derived values live in `SleepMetrics`.
- * Clock times are local wall-clock values in 24-hour `HH:mm` format.
+ * Clock times are local wall-clock values in 24-hour `HH:mm` format, or null
+ * when that field has not been filled in yet. Only `date` is required, so a
+ * night can be saved before bed and completed later.
  */
 export interface SleepLogInput {
   /**
@@ -16,43 +18,43 @@ export interface SleepLogInput {
    */
   date: string;
 
-  /** Work day or day off, for the same night-of date. */
-  dayType: DayType;
+  /** Work day or day off, for the same night-of date, if chosen. */
+  dayType: DayType | null;
 
   /** Time you got into bed and tried to sleep. */
-  wentToBed: string;
+  wentToBed: string | null;
 
   /** Estimated time you fell asleep. Sleep latency is derived from this. */
-  fellAsleepAt: string;
+  fellAsleepAt: string | null;
 
   /** Final wake-up time for the day. */
-  wokeUpAt: string;
+  wokeUpAt: string | null;
 
   /** Number of times you woke up after initially falling asleep. */
-  wakeUpCount: number;
+  wakeUpCount: number | null;
 
   /** Total minutes spent awake during those awakenings (WASO). */
-  wakeUpMinutes: number;
+  wakeUpMinutes: number | null;
 
   /** Time you got out of bed for the day. */
-  gotOutOfBedAt: string;
+  gotOutOfBedAt: string | null;
 
   /** Self-rated sleep quality, integer 1 (very poor) to 5 (very good). */
-  sleepQuality: number;
+  sleepQuality: number | null;
 
   // Pre-bedtime factors, all for the same night-of date.
   caffeine: boolean;
   /** Time of the last caffeinated drink; optional even when caffeine is true. */
   caffeineTime: string | null;
   napTaken: boolean;
-  /** Nap duration in minutes; required when `napTaken` is true, else null. */
+  /** Nap duration in minutes; optional even when `napTaken` is true. */
   napMinutes: number | null;
   /** Time of the last meal; optional. */
   lastMealTime: string | null;
   /** Time screens were last used before bed; optional. */
   screensUntil: string | null;
   /** Self-rated stress level, integer 1 (low) to 10 (high). */
-  stressLevel: number;
+  stressLevel: number | null;
   /** Optional free-text note about the day/evening before bed, up to 1000 chars. */
   beforeBedNotes: string | null;
 }

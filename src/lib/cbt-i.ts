@@ -113,8 +113,43 @@ export function addMinutesToClockTime(time: string, minutes: number): string {
   return `${String(hours).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
 }
 
+/** Fields needed to derive CBT-I sleep metrics. */
+export type SleepTimingInput = Pick<
+  SleepLogInput,
+  | "wentToBed"
+  | "fellAsleepAt"
+  | "wokeUpAt"
+  | "wakeUpMinutes"
+  | "gotOutOfBedAt"
+>;
+
+/** Timing fields once every value needed for the metrics is filled in. */
+export interface CompleteSleepTiming {
+  wentToBed: string;
+  fellAsleepAt: string;
+  wokeUpAt: string;
+  wakeUpMinutes: number;
+  gotOutOfBedAt: string;
+}
+
+/** True when all sleep times and wake-after-sleep-onset minutes are present. */
+export function hasCompleteSleepTiming(
+  log: SleepTimingInput,
+): log is CompleteSleepTiming {
+  return (
+    isValidClockTime(log.wentToBed ?? "") &&
+    isValidClockTime(log.fellAsleepAt ?? "") &&
+    isValidClockTime(log.wokeUpAt ?? "") &&
+    isValidClockTime(log.gotOutOfBedAt ?? "") &&
+    typeof log.wakeUpMinutes === "number" &&
+    Number.isFinite(log.wakeUpMinutes)
+  );
+}
+
 /**
- * Automatic CBT-I calculations for a single night.
+ * Automatic CBT-I calculations for a single night. Returns null until all
+ * four sleep times and awake-at-night minutes have been filled in, so partial
+ * before-bed entries never produce misleading zeroes.
  *
  * - Sleep Latency = fell asleep at − went to bed (wrapping across midnight)
  * - Time in Bed = got out of bed − went to bed (wrapping across midnight)
@@ -127,15 +162,10 @@ export function addMinutesToClockTime(time: string, minutes: number): string {
  * zero defensively; valid schema-checked logs never go below zero.
  */
 export function calculateSleepMetrics(
-  log: Pick<
-    SleepLogInput,
-    | "wentToBed"
-    | "fellAsleepAt"
-    | "wokeUpAt"
-    | "wakeUpMinutes"
-    | "gotOutOfBedAt"
-  >,
-): SleepMetrics {
+  log: SleepTimingInput,
+): SleepMetrics | null {
+  if (!hasCompleteSleepTiming(log)) return null;
+
   const timeInBedMinutes = elapsedMinutes(log.wentToBed, log.gotOutOfBedAt);
   const sleepLatencyMinutes = elapsedMinutes(log.wentToBed, log.fellAsleepAt);
   const wakeOffsetMinutes = elapsedMinutes(log.wentToBed, log.wokeUpAt);

@@ -6,12 +6,15 @@ import {
   formatDuration,
   getLocalDateOffset,
   getYesterdayDateString,
+  hasCompleteSleepTiming,
   inferDayTypeFromDate,
   isValidClockTime,
   isValidDateString,
   parseTimeToMinutes,
   toLocalDateString,
+  type SleepTimingInput,
 } from "@/lib/cbt-i";
+import type { SleepMetrics } from "@/types/sleep";
 
 describe("clock time helpers", () => {
   it("parses HH:mm into minutes since midnight", () => {
@@ -98,8 +101,60 @@ describe("formatDuration", () => {
 });
 
 describe("calculateSleepMetrics", () => {
+  function requireMetrics(log: SleepTimingInput): SleepMetrics {
+    const metrics = calculateSleepMetrics(log);
+    expect(metrics).not.toBeNull();
+    if (!metrics) throw new Error("Expected complete sleep metrics");
+    return metrics;
+  }
+
+  it("returns null until all sleep times and awake minutes are present", () => {
+    const complete = {
+      wentToBed: "23:00",
+      fellAsleepAt: "23:20",
+      wokeUpAt: "06:30",
+      wakeUpMinutes: 30,
+      gotOutOfBedAt: "07:00",
+    };
+
+    expect(hasCompleteSleepTiming(complete)).toBe(true);
+    expect(calculateSleepMetrics(complete)).not.toBeNull();
+    expect(calculateSleepMetrics(complete)).toEqual({
+      timeInBedMinutes: 480,
+      sleepLatencyMinutes: 20,
+      totalSleepMinutes: 400,
+      sleepEfficiency: 83.3,
+    });
+
+    expect(
+      calculateSleepMetrics({
+        wentToBed: null,
+        fellAsleepAt: null,
+        wokeUpAt: null,
+        wakeUpMinutes: null,
+        gotOutOfBedAt: null,
+      }),
+    ).toBeNull();
+    expect(
+      calculateSleepMetrics({
+        wentToBed: "23:00",
+        fellAsleepAt: "23:20",
+        wokeUpAt: null,
+        wakeUpMinutes: null,
+        gotOutOfBedAt: null,
+      }),
+    ).toBeNull();
+    expect(
+      calculateSleepMetrics({ ...complete, wakeUpMinutes: null }),
+    ).toBeNull();
+    expect(hasCompleteSleepTiming({ ...complete, wokeUpAt: null })).toBe(false);
+    expect(
+      hasCompleteSleepTiming({ ...complete, wakeUpMinutes: Number.NaN }),
+    ).toBe(false);
+  });
+
   it("ends the sleep window at final wake-up instead of getting out of bed", () => {
-    const metrics = calculateSleepMetrics({
+    const metrics = requireMetrics({
       wentToBed: "23:00",
       fellAsleepAt: "23:20",
       wokeUpAt: "06:30",
@@ -118,7 +173,7 @@ describe("calculateSleepMetrics", () => {
   });
 
   it("handles a bedtime and sleep onset after midnight", () => {
-    const metrics = calculateSleepMetrics({
+    const metrics = requireMetrics({
       wentToBed: "01:00",
       fellAsleepAt: "01:15",
       wokeUpAt: "07:45",
@@ -135,7 +190,7 @@ describe("calculateSleepMetrics", () => {
   });
 
   it("handles falling asleep before midnight after a late bedtime", () => {
-    const metrics = calculateSleepMetrics({
+    const metrics = requireMetrics({
       wentToBed: "23:50",
       fellAsleepAt: "00:15",
       wokeUpAt: "06:45",
@@ -152,7 +207,7 @@ describe("calculateSleepMetrics", () => {
   });
 
   it("counts all time as awake when WASO equals the sleep window", () => {
-    const metrics = calculateSleepMetrics({
+    const metrics = requireMetrics({
       wentToBed: "23:00",
       fellAsleepAt: "23:20",
       wokeUpAt: "06:30",
@@ -165,7 +220,7 @@ describe("calculateSleepMetrics", () => {
   });
 
   it("reports zero efficiency when time in bed is zero", () => {
-    const metrics = calculateSleepMetrics({
+    const metrics = requireMetrics({
       wentToBed: "23:00",
       fellAsleepAt: "23:20",
       wokeUpAt: "06:30",
@@ -182,7 +237,7 @@ describe("calculateSleepMetrics", () => {
   });
 
   it("never returns negative total sleep or efficiency for bad inputs", () => {
-    const metrics = calculateSleepMetrics({
+    const metrics = requireMetrics({
       wentToBed: "23:00",
       fellAsleepAt: "23:50",
       wokeUpAt: "23:55",

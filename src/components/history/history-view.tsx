@@ -13,6 +13,7 @@ import {
 import { toast } from "sonner";
 import { AppHeader } from "@/components/app-header";
 import { PrivacyBadge } from "@/components/privacy-badge";
+import { Badge } from "@/components/ui/badge";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -40,7 +41,8 @@ import type { SleepLog, SleepMetrics } from "@/types/sleep";
 
 interface HistoryEntry {
   log: SleepLog;
-  metrics: SleepMetrics;
+  /** Null while the night is still missing sleep times or wake minutes. */
+  metrics: SleepMetrics | null;
 }
 
 function HistorySkeleton() {
@@ -154,12 +156,26 @@ function HistoryCard({
   onDelete: () => void;
 }) {
   const { log, metrics } = entry;
-  const meets = meetsEfficiencyReference(metrics.sleepEfficiency);
+  const meets = metrics
+    ? meetsEfficiencyReference(metrics.sleepEfficiency)
+    : false;
   const dateLabel = formatSleepDate(log.date);
+  const quality = log.sleepQuality;
+  const qualityLabel = quality === null ? null : getSleepQualityLabel(quality);
   const wakeSummary =
-    log.wakeUpCount === 0
-      ? "no night wake-ups"
-      : `${log.wakeUpCount} ${log.wakeUpCount === 1 ? "wake-up" : "wake-ups"}, ${formatDuration(log.wakeUpMinutes)} awake`;
+    log.wakeUpCount === null
+      ? null
+      : log.wakeUpCount === 0
+        ? "no night wake-ups"
+        : log.wakeUpMinutes === null
+          ? `${log.wakeUpCount} ${log.wakeUpCount === 1 ? "wake-up" : "wake-ups"}`
+          : `${log.wakeUpCount} ${log.wakeUpCount === 1 ? "wake-up" : "wake-ups"}, ${formatDuration(log.wakeUpMinutes)} awake`;
+  const detailParts = [
+    metrics
+      ? `Fell asleep in ${formatDuration(metrics.sleepLatencyMinutes)}`
+      : null,
+    wakeSummary,
+  ].filter((part): part is string => part !== null);
 
   return (
     <Card size="sm" className="bg-card/85 ring-border">
@@ -170,44 +186,71 @@ function HistoryCard({
               {dateLabel}
             </h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              Quality{" "}
-              <span className="font-medium text-foreground">
-                {log.sleepQuality}/5
-              </span>{" "}
-              · {getSleepQualityLabel(log.sleepQuality)}
-            </p>
-          </div>
-          <div className="shrink-0 text-right">
-            <p className="text-[10px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">
-              Efficiency
-            </p>
-            <p
-              className={cn(
-                "mt-0.5 text-lg leading-none font-semibold tracking-tight tabular-nums",
-                meets ? "text-primary" : "text-chart-1",
+              {quality === null ? (
+                "Quality not rated"
+              ) : (
+                <>
+                  Quality{" "}
+                  <span className="font-medium text-foreground">
+                    {quality}/5
+                  </span>{" "}
+                  · {qualityLabel}
+                </>
               )}
-            >
-              {metrics.sleepEfficiency.toFixed(1)}%
             </p>
           </div>
+          {metrics ? (
+            <div className="shrink-0 text-right">
+              <p className="text-[10px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">
+                Efficiency
+              </p>
+              <p
+                className={cn(
+                  "mt-0.5 text-lg leading-none font-semibold tracking-tight tabular-nums",
+                  meets ? "text-primary" : "text-chart-1",
+                )}
+              >
+                {metrics.sleepEfficiency.toFixed(1)}%
+              </p>
+            </div>
+          ) : (
+            <Badge
+              variant="outline"
+              className="h-7 shrink-0 gap-1.5 rounded-full border-border bg-background/40 px-2.5 text-[11px] font-medium text-muted-foreground"
+            >
+              <span
+                aria-hidden="true"
+                className="size-1.5 rounded-full bg-chart-1"
+              />
+              In progress
+            </Badge>
+          )}
         </div>
 
-        <dl className="mt-4 grid grid-cols-2 gap-3 rounded-xl border border-border/70 bg-background/30 px-3.5 py-3">
-          <HistoryStat
-            label="Total sleep"
-            value={formatDuration(metrics.totalSleepMinutes)}
-          />
-          <HistoryStat
-            label="Time in bed"
-            value={formatDuration(metrics.timeInBedMinutes)}
-          />
-        </dl>
+        {metrics ? (
+          <dl className="mt-4 grid grid-cols-2 gap-3 rounded-xl border border-border/70 bg-background/30 px-3.5 py-3">
+            <HistoryStat
+              label="Total sleep"
+              value={formatDuration(metrics.totalSleepMinutes)}
+            />
+            <HistoryStat
+              label="Time in bed"
+              value={formatDuration(metrics.timeInBedMinutes)}
+            />
+          </dl>
+        ) : (
+          <p className="mt-4 rounded-xl border border-dashed border-border bg-background/30 px-3.5 py-3 text-xs leading-relaxed text-muted-foreground">
+            Saved for now. Add your sleep times and wake-ups after you wake up
+            to see efficiency and total sleep.
+          </p>
+        )}
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            Fell asleep in {formatDuration(metrics.sleepLatencyMinutes)} ·{" "}
-            {wakeSummary}
-          </p>
+          {detailParts.length > 0 ? (
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {detailParts.join(" · ")}
+            </p>
+          ) : null}
           <div className="ml-auto flex items-center gap-1">
             <Link
               href={`/log?date=${log.date}`}

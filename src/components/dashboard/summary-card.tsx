@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Pencil } from "lucide-react";
+import { MoonStar, Pencil } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -55,16 +55,17 @@ function EfficiencyRing({ value }: { value: number }) {
   );
 }
 
-/** Five-segment sleep quality indicator. */
-function QualityMeter({ value }: { value: number }) {
-  const filled = Math.max(1, Math.min(5, Math.round(value)));
+/** Five-segment sleep quality indicator; empty when not rated yet. */
+function QualityMeter({ value }: { value: number | null }) {
+  const filled =
+    value === null ? 0 : Math.max(1, Math.min(5, Math.round(value)));
+  const label =
+    value === null
+      ? "Sleep quality not rated yet"
+      : `Sleep quality ${filled} out of 5 — ${getSleepQualityLabel(filled)}`;
 
   return (
-    <div
-      role="img"
-      aria-label={`Sleep quality ${filled} out of 5 — ${getSleepQualityLabel(filled)}`}
-      className="flex gap-1.5"
-    >
+    <div role="img" aria-label={label} className="flex gap-1.5">
       {Array.from({ length: 5 }, (_, index) => (
         <span
           key={index}
@@ -106,13 +107,82 @@ function Metric({
 }
 
 /**
+ * Summary for a partial entry (typically saved before bed): no fake zeroes,
+ * just the date and a clear prompt to finish it after waking.
+ */
+function InProgressSummary({ log, isLastNight }: SummaryCardProps) {
+  return (
+    <Card className="relative overflow-hidden bg-card ring-border">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-24 -right-20 size-56 rounded-full bg-primary/10 blur-3xl"
+      />
+
+      <CardHeader className="relative">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold tracking-[0.16em] text-primary uppercase">
+              {isLastNight ? "Last night" : "Latest saved night"}
+            </p>
+            <CardTitle className="mt-1.5 text-xl font-semibold tracking-[-0.02em] text-foreground sm:text-2xl">
+              {formatSleepDate(log.date)}
+            </CardTitle>
+          </div>
+          <Badge
+            variant="outline"
+            className="h-7 shrink-0 gap-1.5 rounded-full border-border bg-background/40 px-2.5 text-[11px] font-medium text-muted-foreground"
+          >
+            <span aria-hidden="true" className="size-1.5 rounded-full bg-chart-1" />
+            In progress
+          </Badge>
+        </div>
+      </CardHeader>
+
+      <CardContent className="relative">
+        <div className="flex items-start gap-3 rounded-2xl border border-dashed border-border bg-background/30 p-4">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card/70 text-chart-1">
+            <MoonStar className="size-[18px]" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-foreground">Saved for now</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              Add your sleep times and wake-ups after you wake up to see
+              efficiency and total sleep.
+            </p>
+          </div>
+        </div>
+      </CardContent>
+
+      <CardFooter className="relative border-t border-border">
+        <Link
+          href={`/log?date=${log.date}`}
+          className={cn(
+            buttonVariants({ variant: "default", size: "lg" }),
+            "w-full gap-2",
+          )}
+        >
+          <Pencil className="size-4" aria-hidden="true" />
+          Finish this log
+        </Link>
+      </CardFooter>
+    </Card>
+  );
+}
+
+/**
  * Hero summary for the most recent night: sleep efficiency, total sleep time,
- * and quality up front, with the supporting CBT-I numbers underneath.
+ * and quality up front, with the supporting CBT-I numbers underneath. Partial
+ * entries show an in-progress card instead of unavailable metrics.
  */
 export function SummaryCard({ log, isLastNight }: SummaryCardProps) {
   const metrics = calculateSleepMetrics(log);
+  if (!metrics) {
+    return <InProgressSummary log={log} isLastNight={isLastNight} />;
+  }
+
   const meets = meetsEfficiencyReference(metrics.sleepEfficiency);
-  const qualityLabel = getSleepQualityLabel(log.sleepQuality);
+  const quality = log.sleepQuality;
+  const qualityLabel = quality === null ? null : getSleepQualityLabel(quality);
 
   return (
     <Card className="relative overflow-hidden bg-card ring-border">
@@ -167,10 +237,12 @@ export function SummaryCard({ log, isLastNight }: SummaryCardProps) {
                   Quality
                 </p>
                 <p className="text-xs font-medium text-foreground">
-                  {log.sleepQuality}/5 · {qualityLabel}
+                  {quality === null
+                    ? "Not rated yet"
+                    : `${quality}/5 · ${qualityLabel}`}
                 </p>
               </div>
-              <QualityMeter value={log.sleepQuality} />
+              <QualityMeter value={quality} />
             </div>
           </div>
         </div>
@@ -186,9 +258,13 @@ export function SummaryCard({ log, isLastNight }: SummaryCardProps) {
           />
           <Metric
             label="Awake at night"
-            value={formatDuration(log.wakeUpMinutes)}
+            value={
+              log.wakeUpMinutes === null
+                ? "—"
+                : formatDuration(log.wakeUpMinutes)
+            }
           />
-          <Metric label="Night wake-ups" value={log.wakeUpCount} />
+          <Metric label="Night wake-ups" value={log.wakeUpCount ?? "—"} />
         </dl>
       </CardContent>
 

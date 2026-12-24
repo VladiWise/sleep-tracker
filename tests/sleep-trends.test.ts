@@ -135,6 +135,96 @@ describe("buildTrendWindow", () => {
     expect(trend.loggedNights).toBe(2);
   });
 
+  it("keeps partial drafts as gaps for missing metrics and averages only real values", () => {
+    const withDraft: Record<string, SleepLog> = {
+      ...logs,
+      // Quality rated, but no sleep timing yet (an in-progress night).
+      "2026-12-21": makeStoredLog({
+        date: "2026-12-21",
+        dayType: "dayOff",
+        wentToBed: null,
+        fellAsleepAt: null,
+        wokeUpAt: null,
+        wakeUpCount: null,
+        wakeUpMinutes: null,
+        gotOutOfBedAt: null,
+        sleepQuality: 2,
+        caffeine: false,
+        caffeineTime: null,
+        napTaken: false,
+        napMinutes: null,
+        lastMealTime: null,
+        screensUntil: null,
+        stressLevel: 8,
+        beforeBedNotes: null,
+      }),
+    };
+
+    const trend = buildTrendWindow(withDraft, NOW);
+    const dec21 = trend.points.find((point) => point.date === "2026-12-21");
+
+    expect(trend.loggedNights).toBe(4);
+    expect(dec21).toEqual({
+      date: "2026-12-21",
+      label: "Dec 21",
+      efficiency: null,
+      totalSleepMinutes: null,
+      totalSleepHours: null,
+      quality: 2,
+      dayType: "dayOff",
+    });
+    expect(trend.averages).toEqual({
+      // Efficiency and TST ignore the draft; quality includes its rating.
+      efficiency: 85.3,
+      totalSleepMinutes: 377,
+      // (4 + 5 + 2 + 2) / 4 = 3.25 → 3.3
+      quality: 3.3,
+    });
+  });
+
+  it("counts a date-only draft as logged without inventing metric values", () => {
+    const withBlankDraft: Record<string, SleepLog> = {
+      ...logs,
+      "2026-12-21": makeStoredLog({
+        date: "2026-12-21",
+        dayType: null,
+        wentToBed: null,
+        fellAsleepAt: null,
+        wokeUpAt: null,
+        wakeUpCount: null,
+        wakeUpMinutes: null,
+        gotOutOfBedAt: null,
+        sleepQuality: null,
+        caffeine: false,
+        caffeineTime: null,
+        napTaken: false,
+        napMinutes: null,
+        lastMealTime: null,
+        screensUntil: null,
+        stressLevel: null,
+        beforeBedNotes: null,
+      }),
+    };
+
+    const trend = buildTrendWindow(withBlankDraft, NOW);
+
+    expect(trend.loggedNights).toBe(4);
+    expect(trend.averages).toEqual({
+      efficiency: 85.3,
+      totalSleepMinutes: 377,
+      quality: 3.7,
+    });
+    expect(
+      trend.points.find((point) => point.date === "2026-12-21"),
+    ).toMatchObject({
+      efficiency: null,
+      totalSleepMinutes: null,
+      totalSleepHours: null,
+      quality: null,
+      dayType: null,
+    });
+  });
+
   it("maps each point to the value plotted for a metric", () => {
     const trend = buildTrendWindow(logs, NOW);
     const dec22 = trend.points.find((point) => point.date === "2026-12-22");

@@ -4,7 +4,8 @@ import { LogForm, LogFormSkeleton } from "@/components/log/log-form";
 
 export const metadata: Metadata = {
   title: "Log sleep",
-  description: "Record last night's sleep for your CBT-I diary.",
+  description:
+    "Record last night's sleep, or save before-bed details and finish later.",
 };
 
 export default function LogPage() {

@@ -194,6 +194,95 @@ describe("sleepLogsToCsv", () => {
     expect(row.slice(13, 17)).toEqual(["No", "", "No", ""]);
   });
 
+  it("exports blanks for values that are missing in a partial night", () => {
+    const draft = makeStoredLog({
+      date: "2026-12-19",
+      dayType: null,
+      wentToBed: null,
+      fellAsleepAt: null,
+      wokeUpAt: null,
+      wakeUpCount: null,
+      wakeUpMinutes: null,
+      gotOutOfBedAt: null,
+      sleepQuality: null,
+      caffeine: true,
+      caffeineTime: "14:00",
+      napTaken: false,
+      napMinutes: null,
+      lastMealTime: null,
+      screensUntil: null,
+      stressLevel: 7,
+      beforeBedNotes: "Calm evening",
+    });
+    const lines = sleepLogsToCsv({ [draft.date]: draft })
+      .trimEnd()
+      .split("\r\n");
+    const row = lines[1]?.split(",") ?? [];
+
+    expect(row).toHaveLength(SLEEP_CSV_HEADERS.length);
+    // Date is kept; day type, sleep times, and calculated metrics stay blank.
+    expect(row.slice(0, 12)).toEqual([
+      "2026-12-19",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+    ]);
+    // Quality blank, caffeine kept, nap blank, stress + notes kept.
+    expect(row.slice(12)).toEqual([
+      "",
+      "Yes",
+      "14:00",
+      "No",
+      "",
+      "",
+      "",
+      "7",
+      "Calm evening",
+    ]);
+  });
+
+  it("leaves calculated fields blank when sleep timing is incomplete", () => {
+    const partialTiming = makeStoredLog({
+      date: "2026-12-20",
+      dayType: "workday",
+      wentToBed: "23:00",
+      fellAsleepAt: "23:20",
+      wokeUpAt: "06:30",
+      gotOutOfBedAt: "07:00",
+      wakeUpCount: 2,
+      wakeUpMinutes: null,
+      sleepQuality: 4,
+    });
+    const row =
+      sleepLogsToCsv({ [partialTiming.date]: partialTiming })
+        .trimEnd()
+        .split("\r\n")[1]
+        ?.split(",") ?? [];
+
+    // Raw times export as entered; latency/TIB/TST/efficiency need complete data.
+    expect(row.slice(2, 10)).toEqual([
+      "23:00",
+      "23:20",
+      "",
+      "06:30",
+      "07:00",
+      "",
+      "",
+      "",
+    ]);
+    expect(row[10]).toBe("2");
+    expect(row[11]).toBe("");
+    expect(row[12]).toBe("4");
+  });
+
   it("exports before-bed notes in the final column with CSV escaping", () => {
     const noted = makeStoredLog({
       date: "2026-12-21",

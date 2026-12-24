@@ -34,6 +34,7 @@ import {
 } from "@/lib/sleep-display";
 import {
   buildTrendWindow,
+  getTrendMetricValue,
   TREND_METRICS,
   type TrendMetric,
   type TrendPoint,
@@ -414,6 +415,9 @@ export function TrendCard({ logs }: { logs: Record<string, SleepLog> }) {
   const trend = buildTrendWindow(logs);
   const meta = METRIC_META[metric];
   const averageLabel = formatAverage(trend, metric);
+  const hasMetricData = trend.points.some(
+    (point) => getTrendMetricValue(point, metric) !== null,
+  );
   const firstPoint = trend.points[0];
   const lastPoint = trend.points[trend.points.length - 1];
   const rangeLabel =
@@ -528,21 +532,51 @@ export function TrendCard({ logs }: { logs: Record<string, SleepLog> }) {
                 </p>
               </div>
 
-              {/* Remounting per metric clears any active tooltip on tab change. */}
-              <TrendChart key={metric} trend={trend} metric={metric} />
+              {hasMetricData ? (
+                <>
+                  {/* Remounting per metric clears any active tooltip on tab change. */}
+                  <TrendChart key={metric} trend={trend} metric={metric} />
 
-              <DayTypeStrip trend={trend} metric={metric} />
+                  <DayTypeStrip trend={trend} metric={metric} />
 
-              <p className="sr-only">
-                Line chart of {meta.label.toLowerCase()} across the last{" "}
-                {trend.points.length} nights, {rangeLabel}.{" "}
-                {averageLabel ?? "No average yet"}.{" "}
-                {trend.loggedNights} of {trend.points.length} nights logged.
-                Below the chart, a marker strip colors each logged night’s day
-                type: lime for day off and magenta for work day.{" "}
-                {dayTypeCounts.workday} work days and {dayTypeCounts.dayOff}{" "}
-                days off in this window.
-              </p>
+                  <p className="sr-only">
+                    Line chart of {meta.label.toLowerCase()} across the last{" "}
+                    {trend.points.length} nights, {rangeLabel}.{" "}
+                    {averageLabel ?? "No average yet"}.{" "}
+                    {trend.loggedNights} of {trend.points.length} nights logged.
+                    Below the chart, a marker strip colors each logged
+                    night&rsquo;s day type: lime for day off and magenta for
+                    work day. {dayTypeCounts.workday}{" "}
+                    {dayTypeCounts.workday === 1 ? "work day" : "work days"} and{" "}
+                    {dayTypeCounts.dayOff}{" "}
+                    {dayTypeCounts.dayOff === 1 ? "day off" : "days off"} in this
+                    window.
+                  </p>
+                </>
+              ) : (
+                <div
+                  data-trend-empty={metric}
+                  className="flex min-h-[232px] flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-background/30 px-4 py-8 text-center"
+                >
+                  <span className="flex size-11 items-center justify-center rounded-2xl border border-border bg-card text-muted-foreground">
+                    <TrendingUp className="size-5" aria-hidden="true" />
+                  </span>
+                  <p className="mt-3 text-sm font-medium text-foreground">
+                    No{" "}
+                    {metric === "quality"
+                      ? "sleep quality"
+                      : metric === "efficiency"
+                        ? "sleep efficiency"
+                        : "total sleep"}{" "}
+                    values yet
+                  </p>
+                  <p className="mt-1 max-w-[30ch] text-xs leading-relaxed text-muted-foreground">
+                    {metric === "quality"
+                      ? "Rate how a night felt to start this trend."
+                      : "Finish a night’s sleep times and wake-ups to see this trend."}
+                  </p>
+                </div>
+              )}
             </div>
           </>
         )}

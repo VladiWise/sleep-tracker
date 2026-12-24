@@ -66,24 +66,107 @@ describe("sleepLogInputSchema", () => {
     );
   });
 
-  it("requires a work day or day off marker", () => {
-    const withoutDayType: Record<string, unknown> = {
-      ...makeSleepLogInput(),
-    };
-    delete withoutDayType.dayType;
+  it("accepts a before-bed draft without sleep times or a day type", () => {
+    const log = makeSleepLogInput({
+      dayType: null,
+      wentToBed: null,
+      fellAsleepAt: null,
+      wokeUpAt: null,
+      wakeUpCount: null,
+      wakeUpMinutes: null,
+      gotOutOfBedAt: null,
+      sleepQuality: null,
+      caffeine: false,
+      caffeineTime: null,
+      napTaken: false,
+      napMinutes: null,
+      lastMealTime: null,
+      screensUntil: null,
+      stressLevel: 6,
+      beforeBedNotes: "Early night, calming tea.",
+    });
 
-    const result = sleepLogInputSchema.safeParse(withoutDayType);
+    const parsed = parseSleepLogInput(log);
 
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(
-      result.error.issues.some(
-        (issue) =>
-          issue.path.join(".") === "dayType" &&
-          issue.message ===
-            "Choose whether this was a work day or a day off.",
+    expect(parsed.dayType).toBeNull();
+    expect(parsed.wentToBed).toBeNull();
+    expect(parsed.sleepQuality).toBeNull();
+    expect(parsed.stressLevel).toBe(6);
+    expect(parsed.beforeBedNotes).toBe("Early night, calming tea.");
+  });
+
+  it("accepts a blank draft with only the date filled in", () => {
+    const log = makeSleepLogInput({
+      dayType: null,
+      wentToBed: null,
+      fellAsleepAt: null,
+      wokeUpAt: null,
+      wakeUpCount: null,
+      wakeUpMinutes: null,
+      gotOutOfBedAt: null,
+      sleepQuality: null,
+      caffeine: false,
+      caffeineTime: null,
+      napTaken: false,
+      napMinutes: null,
+      lastMealTime: null,
+      screensUntil: null,
+      stressLevel: null,
+      beforeBedNotes: null,
+    });
+
+    expect(() => parseSleepLogInput(log)).not.toThrow();
+  });
+
+  it("allows partial sleep times and checks consistency only when values meet", () => {
+    // Bedtime and sleep onset alone are enough for a partial save.
+    expect(() =>
+      parseSleepLogInput(
+        makeSleepLogInput({
+          wentToBed: "23:00",
+          fellAsleepAt: "23:20",
+          wokeUpAt: null,
+          gotOutOfBedAt: null,
+          wakeUpCount: null,
+          wakeUpMinutes: null,
+        }),
       ),
-    ).toBe(true);
+    ).not.toThrow();
+
+    // Awake minutes can be saved while the wake-up count is still blank.
+    expect(() =>
+      parseSleepLogInput(
+        makeSleepLogInput({
+          wentToBed: null,
+          fellAsleepAt: null,
+          wokeUpAt: null,
+          gotOutOfBedAt: null,
+          wakeUpCount: null,
+          wakeUpMinutes: 20,
+        }),
+      ),
+    ).not.toThrow();
+
+    // Entered values still have to agree with each other.
+    expectInvalidAt(
+      {
+        wentToBed: "23:00",
+        fellAsleepAt: "07:00",
+        gotOutOfBedAt: "06:00",
+        wokeUpAt: null,
+      },
+      "fellAsleepAt",
+    );
+    expectInvalidAt(
+      {
+        wentToBed: "23:00",
+        fellAsleepAt: "23:20",
+        wokeUpAt: "06:30",
+        wakeUpMinutes: 500,
+        gotOutOfBedAt: null,
+      },
+      "wakeUpMinutes",
+    );
   });
 
   it("rejects getting out of bed at the same time as going to bed", () => {
@@ -131,8 +214,10 @@ describe("sleepLogInputSchema", () => {
     expect(() => parseSleepLogInput(log)).not.toThrow();
   });
 
-  it("requires a nap duration when a nap was taken", () => {
-    expectInvalidAt({ napTaken: true, napMinutes: null }, "napMinutes");
+  it("allows a nap without a duration and validates duration only when entered", () => {
+    expect(() =>
+      parseSleepLogInput(makeSleepLogInput({ napTaken: true, napMinutes: null })),
+    ).not.toThrow();
     expectInvalidAt({ napTaken: true, napMinutes: 0 }, "napMinutes");
   });
 
@@ -146,7 +231,7 @@ describe("sleepLogInputSchema", () => {
     expect(() => parseSleepLogInput(log)).not.toThrow();
   });
 
-  it("gives readable errors for blank numeric fields", () => {
+  it("converts NaN placeholders left by an unmet numeric field into errors", () => {
     const result = sleepLogInputSchema.safeParse(
       makeSleepLogInput({ wakeUpMinutes: Number.NaN }),
     );
@@ -156,6 +241,19 @@ describe("sleepLogInputSchema", () => {
     expect(result.error.issues[0]?.message).toBe(
       "Enter a whole number of minutes.",
     );
+  });
+
+  it("treats null numeric fields as intentionally blank", () => {
+    const log = makeSleepLogInput({
+      wakeUpCount: null,
+      wakeUpMinutes: null,
+      sleepQuality: null,
+      stressLevel: null,
+      napTaken: true,
+      napMinutes: null,
+    });
+
+    expect(() => parseSleepLogInput(log)).not.toThrow();
   });
 
   it("accepts a nap with a valid duration", () => {
@@ -277,6 +375,35 @@ describe("sanitizePersistedSleepLogs", () => {
 
     expect(result["2026-12-22"].caffeineTime).toBeNull();
     expect(result["2026-12-22"].napMinutes).toBeNull();
+  });
+
+  it("keeps valid partial drafts with null optional values", () => {
+    const draft: SleepLog = {
+      ...makeSleepLogInput({
+        dayType: null,
+        wentToBed: null,
+        fellAsleepAt: null,
+        wokeUpAt: null,
+        wakeUpCount: null,
+        wakeUpMinutes: null,
+        gotOutOfBedAt: null,
+        sleepQuality: null,
+        caffeine: false,
+        caffeineTime: null,
+        napTaken: false,
+        napMinutes: null,
+        lastMealTime: null,
+        screensUntil: null,
+        stressLevel: null,
+        beforeBedNotes: null,
+      }),
+      createdAt: "2026-12-23T21:05:00.000Z",
+      updatedAt: "2026-12-23T21:05:00.000Z",
+    };
+
+    const result = sanitizePersistedSleepLogs({ entry: draft });
+
+    expect(result["2026-12-22"]).toEqual(draft);
   });
 });
 

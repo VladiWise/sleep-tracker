@@ -39,9 +39,9 @@ export interface TrendAverages {
 export interface TrendWindow {
   /** Calendar nights in ascending order, ending yesterday local time. */
   points: TrendPoint[];
-  /** How many of the nights in the window have a log. */
+  /** How many of the nights in the window have a saved log (including drafts). */
   loggedNights: number;
-  /** Averages across logged nights only, or null when nothing was logged. */
+  /** Averages across nights where that metric exists, or null when none do. */
   averages: TrendAverages;
 }
 
@@ -57,8 +57,10 @@ function average(values: number[]): number | null {
 
 /**
  * Build the chart series for the last `days` calendar nights ending yesterday.
- * Every night is present (so missing logs show as gaps instead of being
- * connected across), and only logs inside the window contribute to averages.
+ * Every night is present (so missing logs and unfilled values show as gaps
+ * instead of being connected across). A saved draft still counts as logged
+ * and can show its day type or quality, while each average uses only nights
+ * where that metric has a real value.
  */
 export function buildTrendWindow(
   logs: Record<string, SleepLog>,
@@ -68,6 +70,7 @@ export function buildTrendWindow(
   const safeDays = Math.max(1, Math.floor(days));
 
   const points: TrendPoint[] = [];
+  let loggedNights = 0;
 
   for (let index = 0; index < safeDays; index += 1) {
     // Offsets run from -safeDays … -1: the window ends yesterday, not today.
@@ -87,26 +90,27 @@ export function buildTrendWindow(
       continue;
     }
 
+    loggedNights += 1;
     const metrics = calculateSleepMetrics(log);
     points.push({
       date,
       label: formatMonthDay(date),
-      efficiency: metrics.sleepEfficiency,
-      totalSleepMinutes: metrics.totalSleepMinutes,
-      totalSleepHours: roundTo(metrics.totalSleepMinutes / 60, 2),
+      efficiency: metrics?.sleepEfficiency ?? null,
+      totalSleepMinutes: metrics?.totalSleepMinutes ?? null,
+      totalSleepHours:
+        metrics === null ? null : roundTo(metrics.totalSleepMinutes / 60, 2),
       quality: log.sleepQuality,
       dayType: log.dayType,
     });
   }
 
-  const loggedPoints = points.filter((point) => point.totalSleepMinutes !== null);
-  const efficiencyValues = loggedPoints.flatMap((point) =>
+  const efficiencyValues = points.flatMap((point) =>
     point.efficiency === null ? [] : [point.efficiency],
   );
-  const totalSleepValues = loggedPoints.flatMap((point) =>
+  const totalSleepValues = points.flatMap((point) =>
     point.totalSleepMinutes === null ? [] : [point.totalSleepMinutes],
   );
-  const qualityValues = loggedPoints.flatMap((point) =>
+  const qualityValues = points.flatMap((point) =>
     point.quality === null ? [] : [point.quality],
   );
 
@@ -116,7 +120,7 @@ export function buildTrendWindow(
 
   return {
     points,
-    loggedNights: loggedPoints.length,
+    loggedNights,
     averages: {
       efficiency:
         averageEfficiency === null ? null : roundTo(averageEfficiency, 1),

@@ -55,6 +55,40 @@ describe("useSleepStore", () => {
     expect(Number.isNaN(Date.parse(saved.updatedAt))).toBe(false);
   });
 
+  it("saves a before-bed draft with blank fields left null", () => {
+    useSleepStore.getState().saveLog(
+      makeSleepLogInput({
+        date: "2026-12-24",
+        dayType: null,
+        wentToBed: null,
+        fellAsleepAt: null,
+        wokeUpAt: null,
+        wakeUpCount: null,
+        wakeUpMinutes: null,
+        gotOutOfBedAt: null,
+        sleepQuality: null,
+        caffeine: false,
+        caffeineTime: null,
+        napTaken: false,
+        napMinutes: null,
+        lastMealTime: null,
+        screensUntil: null,
+        stressLevel: 6,
+        beforeBedNotes: "Calm evening, early dinner.",
+      }),
+    );
+
+    const saved = useSleepStore.getState().logs["2026-12-24"];
+
+    expect(saved).toBeDefined();
+    expect(saved.date).toBe("2026-12-24");
+    expect(saved.wentToBed).toBeNull();
+    expect(saved.dayType).toBeNull();
+    expect(saved.sleepQuality).toBeNull();
+    expect(saved.stressLevel).toBe(6);
+    expect(saved.beforeBedNotes).toBe("Calm evening, early dinner.");
+  });
+
   it("updates an existing night in place and preserves createdAt", () => {
     const input = makeSleepLogInput();
     useSleepStore.getState().saveLog(input);
