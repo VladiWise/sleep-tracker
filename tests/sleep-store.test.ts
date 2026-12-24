@@ -111,21 +111,22 @@ describe("useSleepStore", () => {
       version: number;
     };
     expect(Object.keys(persisted.state)).toEqual(["logs"]);
-    expect(persisted.version).toBe(2);
+    expect(persisted.version).toBe(3);
     expect(
       (persisted.state.logs as Record<string, { date: string }>)[input.date]
         .date,
     ).toBe(input.date);
   });
 
-  it("migrates v1 logs from sleep latency minutes to fellAsleepAt", async () => {
+  it("migrates v1 logs through both v2 (onset time) and v3 (day type)", async () => {
     const current = makeSleepLogInput({ wentToBed: "23:50" });
-    const { fellAsleepAt, ...withoutFellAsleepAt } = current;
+    const { fellAsleepAt, dayType, ...withoutV2Fields } = current;
     expect(fellAsleepAt).toBe("23:20"); // fixture value, intentionally replaced
+    expect(dayType).toBe("workday");
 
     const v1Entry = {
-      ...withoutFellAsleepAt,
-      date: "2026-12-21",
+      ...withoutV2Fields,
+      date: "2026-12-21", // Monday
       sleepLatencyMinutes: 25,
       createdAt: "2026-12-22T07:05:00.000Z",
       updatedAt: "2026-12-22T07:05:00.000Z",
@@ -144,8 +145,38 @@ describe("useSleepStore", () => {
 
     expect(migrated).toBeDefined();
     expect(migrated.fellAsleepAt).toBe("00:15");
+    expect(migrated.dayType).toBe("workday");
     expect(migrated.wentToBed).toBe("23:50");
     expect(migrated).not.toHaveProperty("sleepLatencyMinutes");
     expect(migrated.createdAt).toBe(v1Entry.createdAt);
+  });
+
+  it("migrates v2 logs by inferring day type from the night-of weekday", async () => {
+    const base = makeSleepLogInput({ date: "2026-12-20" });
+    const { dayType, ...withoutDayType } = base;
+    expect(dayType).toBe("workday"); // fixture default, removed for the v2 shape
+
+    const v2Sunday = {
+      ...withoutDayType,
+      date: "2026-12-20", // Sunday
+      createdAt: "2026-12-21T07:05:00.000Z",
+      updatedAt: "2026-12-21T07:05:00.000Z",
+    };
+
+    storage.set(
+      storeName,
+      JSON.stringify({
+        state: { logs: { [v2Sunday.date]: v2Sunday } },
+        version: 2,
+      }),
+    );
+
+    await useSleepStore.persist.rehydrate();
+    const migrated = useSleepStore.getState().logs["2026-12-20"];
+
+    expect(migrated).toBeDefined();
+    expect(migrated.dayType).toBe("dayOff");
+    expect(migrated.fellAsleepAt).toBe("23:20");
+    expect(migrated.createdAt).toBe(v2Sunday.createdAt);
   });
 });

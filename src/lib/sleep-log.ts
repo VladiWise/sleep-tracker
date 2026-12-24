@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   addMinutesToClockTime,
   elapsedMinutes,
+  inferDayTypeFromDate,
   isValidClockTime,
   isValidDateString,
 } from "@/lib/cbt-i";
@@ -28,6 +29,9 @@ export const sleepLogInputSchema = z
   .object({
     date: z.string().refine(isValidDateString, {
       message: "Enter a valid date in YYYY-MM-DD format.",
+    }),
+    dayType: z.enum(["workday", "dayOff"], {
+      error: "Choose whether this was a work day or a day off.",
     }),
     wentToBed: clockTimeSchema,
     fellAsleepAt: clockTimeSchema,
@@ -76,7 +80,7 @@ export const sleepLogInputSchema = z
     const timeInBed = elapsedMinutes(log.wentToBed, log.gotOutOfBedAt);
     const wakeOffset = elapsedMinutes(log.wentToBed, log.wokeUpAt);
     const sleepOffset = elapsedMinutes(log.wentToBed, log.fellAsleepAt);
-    const awakeMinutes = sleepOffset + log.wakeUpMinutes;
+    const sleepWindow = wakeOffset - sleepOffset;
 
     if (timeInBed === 0) {
       ctx.addIssue({
@@ -102,25 +106,18 @@ export const sleepLogInputSchema = z
         path: ["fellAsleepAt"],
         message: "Fell asleep time must be before getting out of bed.",
       });
-    } else if (wakeOffset <= timeInBed && sleepOffset > wakeOffset) {
+    } else if (wakeOffset <= timeInBed && sleepWindow <= 0) {
       ctx.addIssue({
         code: "custom",
         path: ["fellAsleepAt"],
         message: "Fell asleep time must be before your final wake-up.",
       });
-    } else if (awakeMinutes > timeInBed) {
+    } else if (sleepWindow > 0 && log.wakeUpMinutes > sleepWindow) {
       ctx.addIssue({
         code: "custom",
         path: ["wakeUpMinutes"],
         message:
-          "Sleep latency plus wake-up time cannot exceed time in bed.",
-      });
-    } else if (wakeOffset <= timeInBed && awakeMinutes > wakeOffset) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["wakeUpMinutes"],
-        message:
-          "Sleep latency plus wake-up time cannot exceed the time from bed to final wake-up.",
+          "Time awake at night cannot exceed the time from falling asleep to final wake-up.",
       });
     }
 
@@ -195,6 +192,29 @@ export function migrateV1SleepLogs(value: unknown): unknown {
   const migrated: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value)) {
     migrated[key] = migrateV1LogEntry(entry);
+  }
+  return migrated;
+}
+
+function migrateV2LogEntry(entry: unknown): unknown {
+  if (!isRecord(entry) || entry.dayType !== undefined) return entry;
+  if (typeof entry.date !== "string") return entry;
+
+  const dayType = inferDayTypeFromDate(entry.date);
+  return dayType ? { ...entry, dayType } : entry;
+}
+
+/**
+ * Upgrade version 2 logs (saved before the work-day / day-off marker) by
+ * inferring it from the night-of date's weekday: Mon–Fri work day, Sat–Sun
+ * day off. Entries with an invalid/missing date pass through to be sanitized.
+ */
+export function migrateV2SleepLogs(value: unknown): unknown {
+  if (!isRecord(value)) return value;
+
+  const migrated: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    migrated[key] = migrateV2LogEntry(entry);
   }
   return migrated;
 }

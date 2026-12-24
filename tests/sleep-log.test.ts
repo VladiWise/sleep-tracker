@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   migrateV1SleepLogs,
+  migrateV2SleepLogs,
   normalizeSleepLogInput,
   parseSleepLogInput,
   sanitizePersistedSleepLogs,
@@ -58,6 +59,30 @@ describe("sleepLogInputSchema", () => {
     expectInvalidAt({ wakeUpCount: 1.5 }, "wakeUpCount");
     expectInvalidAt({ wakeUpMinutes: 1441 }, "wakeUpMinutes");
     expectInvalidAt({ screensUntil: "9pm" }, "screensUntil");
+    expectInvalidAt(
+      { dayType: "holiday" as SleepLogInput["dayType"] },
+      "dayType",
+    );
+  });
+
+  it("requires a work day or day off marker", () => {
+    const withoutDayType: Record<string, unknown> = {
+      ...makeSleepLogInput(),
+    };
+    delete withoutDayType.dayType;
+
+    const result = sleepLogInputSchema.safeParse(withoutDayType);
+
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(
+      result.error.issues.some(
+        (issue) =>
+          issue.path.join(".") === "dayType" &&
+          issue.message ===
+            "Choose whether this was a work day or a day off.",
+      ),
+    ).toBe(true);
   });
 
   it("rejects getting out of bed at the same time as going to bed", () => {
@@ -68,11 +93,12 @@ describe("sleepLogInputSchema", () => {
     expectInvalidAt({ wokeUpAt: "07:30" }, "wokeUpAt");
   });
 
-  it("rejects a fell-asleep time after the final wake-up", () => {
+  it("rejects a fell-asleep time at or after the final wake-up", () => {
     expectInvalidAt(
       { wokeUpAt: "02:00", fellAsleepAt: "02:30" },
       "fellAsleepAt",
     );
+    expectInvalidAt({ fellAsleepAt: "06:30" }, "fellAsleepAt");
   });
 
   it("rejects a fell-asleep time at or after getting out of bed", () => {
@@ -80,20 +106,12 @@ describe("sleepLogInputSchema", () => {
     expectInvalidAt({ fellAsleepAt: "07:10" }, "fellAsleepAt");
   });
 
-  it("rejects sleep latency plus WASO exceeding time in bed", () => {
-    expectInvalidAt(
-      {
-        wentToBed: "23:00",
-        fellAsleepAt: "06:50",
-        wokeUpAt: "06:50",
-        gotOutOfBedAt: "07:00",
-        wakeUpMinutes: 20,
-      },
-      "wakeUpMinutes",
-    );
+  it("rejects time awake at night exceeding the sleep window", () => {
+    // Baseline sleep window: 23:20 → 06:30 = 430 minutes.
+    expectInvalidAt({ wakeUpMinutes: 431 }, "wakeUpMinutes");
   });
 
-  it("rejects sleep latency plus WASO exceeding the bedtime-to-wake interval", () => {
+  it("rejects WASO exceeding a sleep window that ends before getting out of bed", () => {
     expectInvalidAt(
       {
         wentToBed: "23:00",
@@ -104,6 +122,12 @@ describe("sleepLogInputSchema", () => {
       },
       "wakeUpMinutes",
     );
+  });
+
+  it("accepts WASO equal to the sleep window (zero total sleep)", () => {
+    const log = makeSleepLogInput({ wakeUpMinutes: 430 });
+
+    expect(() => parseSleepLogInput(log)).not.toThrow();
   });
 
   it("requires a nap duration when a nap was taken", () => {
@@ -198,6 +222,11 @@ describe("sanitizePersistedSleepLogs", () => {
         date: "2026-12-20",
         createdAt: undefined,
       },
+      missingDayType: {
+        ...stored,
+        date: "2026-12-19",
+        dayType: undefined,
+      },
       notAnObject: "nope",
     });
 
@@ -247,7 +276,9 @@ describe("migrateV1SleepLogs", () => {
     expect(entry).not.toHaveProperty("sleepLatencyMinutes");
     expect(entry.wentToBed).toBe("23:00");
 
-    const sanitized = sanitizePersistedSleepLogs(migrated);
+    const sanitized = sanitizePersistedSleepLogs(
+      migrateV2SleepLogs(migrated),
+    );
     expect(sanitized["2026-12-22"]).toEqual({ ...current, ...timestamps });
   });
 
@@ -290,8 +321,75 @@ describe("migrateV1SleepLogs", () => {
       notAnObject: "nope",
     });
 
-    expect(sanitizePersistedSleepLogs(migrated)).toEqual({});
+    expect(
+      sanitizePersistedSleepLogs(migrateV2SleepLogs(migrated)),
+    ).toEqual({});
     expect(migrateV1SleepLogs(null)).toBeNull();
     expect(migrateV1SleepLogs("nope")).toBe("nope");
+  });
+});
+
+describe("migrateV2SleepLogs", () => {
+  const current = parseSleepLogInput(makeSleepLogInput());
+  const timestamps = {
+    createdAt: "2026-12-23T07:05:00.000Z",
+    updatedAt: "2026-12-23T07:05:00.000Z",
+  };
+  const { dayType, date, ...withoutDayType } = current;
+
+  it("infers day type from weekday for pre-marker logs", () => {
+    expect(dayType).toBe("workday");
+    expect(date).toBe("2026-12-22");
+
+    const migrated = migrateV2SleepLogs({
+      friday: {
+        ...withoutDayType,
+        date: "2026-12-18",
+        ...timestamps,
+      },
+      sunday: {
+        ...withoutDayType,
+        date: "2026-12-20",
+        ...timestamps,
+      },
+      saturday: {
+        ...withoutDayType,
+        date: "2026-12-19",
+        ...timestamps,
+      },
+    }) as Record<string, Record<string, unknown>>;
+
+    expect(migrated.friday.dayType).toBe("workday");
+    expect(migrated.saturday.dayType).toBe("dayOff");
+    expect(migrated.sunday.dayType).toBe("dayOff");
+
+    const sanitized = sanitizePersistedSleepLogs(migrated);
+    expect(sanitized["2026-12-18"]?.dayType).toBe("workday");
+    expect(sanitized["2026-12-19"]?.dayType).toBe("dayOff");
+    expect(sanitized["2026-12-20"]?.dayType).toBe("dayOff");
+  });
+
+  it("keeps an explicit day type instead of overwriting it", () => {
+    const migrated = migrateV2SleepLogs({
+      entry: {
+        ...withoutDayType,
+        date: "2026-12-21", // Monday, but explicitly marked as a day off
+        dayType: "dayOff",
+        ...timestamps,
+      },
+    }) as Record<string, Record<string, unknown>>;
+
+    expect(migrated.entry.dayType).toBe("dayOff");
+  });
+
+  it("leaves invalid dates without a marker so the sanitizer drops them", () => {
+    const migrated = migrateV2SleepLogs({
+      badDate: { ...withoutDayType, date: "2026-02-30", ...timestamps },
+      missingDate: { ...withoutDayType, ...timestamps },
+    });
+
+    expect(sanitizePersistedSleepLogs(migrated)).toEqual({});
+    expect(migrateV2SleepLogs(null)).toBeNull();
+    expect(migrateV2SleepLogs("nope")).toBe("nope");
   });
 });

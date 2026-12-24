@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/chart";
 import { formatDuration } from "@/lib/cbt-i";
 import {
+  DAY_TYPE_META,
   EFFICIENCY_REFERENCE,
   formatSleepDate,
   getSleepQualityLabel,
@@ -135,6 +136,52 @@ function formatAverage(trend: TrendWindow, metric: TrendMetric): string | null {
     : `Average ${trend.averages.quality.toFixed(1)} / 5`;
 }
 
+interface DayDotProps {
+  cx?: number;
+  cy?: number;
+  payload?: TrendPoint;
+}
+
+function dayTypeColor(dayType: TrendPoint["dayType"] | undefined): string {
+  return dayType ? DAY_TYPE_META[dayType].color : "var(--muted-foreground)";
+}
+
+/** Line point colored by the night's work-day / day-off marker. */
+function DayTypeDot({ cx, cy, payload }: DayDotProps) {
+  if (typeof cx !== "number" || typeof cy !== "number" || !payload) {
+    return null;
+  }
+
+  return (
+    <circle
+      cx={cx}
+      cy={cy}
+      r={3}
+      fill={dayTypeColor(payload.dayType)}
+      stroke="var(--card)"
+      strokeWidth={1.5}
+    />
+  );
+}
+
+/** Enlarged point shown while inspecting a night in the tooltip. */
+function DayTypeActiveDot({ cx, cy, payload }: DayDotProps) {
+  if (typeof cx !== "number" || typeof cy !== "number" || !payload) {
+    return null;
+  }
+
+  return (
+    <circle
+      cx={cx}
+      cy={cy}
+      r={5.5}
+      fill={dayTypeColor(payload.dayType)}
+      stroke="var(--card)"
+      strokeWidth={2}
+    />
+  );
+}
+
 function TrendChart({
   trend,
   metric,
@@ -225,20 +272,35 @@ function TrendChart({
               }}
               formatter={(_value, _name, item) => {
                 const point = item.payload as TrendPoint;
+                const dayMeta = point.dayType
+                  ? DAY_TYPE_META[point.dayType]
+                  : null;
 
                 return (
-                  <div className="flex w-full items-center justify-between gap-4">
-                    <span className="flex items-center gap-2 text-muted-foreground">
-                      <span
-                        aria-hidden="true"
-                        className="size-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: meta.color }}
-                      />
-                      {meta.tooltipLabel}
-                    </span>
-                    <span className="font-mono font-semibold text-foreground tabular-nums">
-                      {formatMetricValue(point, metric)}
-                    </span>
+                  <div className="w-full space-y-1.5">
+                    <div className="flex w-full items-center justify-between gap-4">
+                      <span className="flex items-center gap-2 text-muted-foreground">
+                        <span
+                          aria-hidden="true"
+                          className="size-2 shrink-0 rounded-full"
+                          style={{ backgroundColor: meta.color }}
+                        />
+                        {meta.tooltipLabel}
+                      </span>
+                      <span className="font-mono font-semibold text-foreground tabular-nums">
+                        {formatMetricValue(point, metric)}
+                      </span>
+                    </div>
+                    {dayMeta ? (
+                      <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                        <span
+                          aria-hidden="true"
+                          className="size-1.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: dayMeta.color }}
+                        />
+                        {dayMeta.label}
+                      </div>
+                    ) : null}
                   </div>
                 );
               }}
@@ -268,18 +330,8 @@ function TrendChart({
           type={metric === "quality" ? "linear" : "monotone"}
           stroke={meta.color}
           strokeWidth={2.5}
-          dot={{
-            r: 3.5,
-            fill: "var(--card)",
-            stroke: meta.color,
-            strokeWidth: 2,
-          }}
-          activeDot={{
-            r: 5.5,
-            fill: meta.color,
-            stroke: "var(--card)",
-            strokeWidth: 2,
-          }}
+          dot={<DayTypeDot />}
+          activeDot={<DayTypeActiveDot />}
           connectNulls={false}
           isAnimationActive={false}
         />
@@ -298,7 +350,7 @@ function TrendEmptyState() {
         No nights in this window yet
       </p>
       <p className="mt-1 max-w-[30ch] text-xs leading-relaxed text-muted-foreground">
-        Log a night to start seeing your 14-day trend. Only the last 14 nights
+        Log a night to start seeing your 4-week trend. Only the last 28 nights
         are shown.
       </p>
       <Link
@@ -315,8 +367,9 @@ function TrendEmptyState() {
 }
 
 /**
- * 14-night trend card with accessible metric tabs. One line is shown at a
- * time so the chart stays readable on a phone; missing nights stay as gaps.
+ * 28-night (4-week) trend card with accessible metric tabs. One line is shown
+ * at a time so the chart stays readable on a phone; missing nights stay as
+ * gaps, and each point is colored by its work-day / day-off marker.
  */
 export function TrendCard({ logs }: { logs: Record<string, SleepLog> }) {
   const [metric, setMetric] = useState<TrendMetric>("efficiency");
@@ -360,14 +413,14 @@ export function TrendCard({ logs }: { logs: Record<string, SleepLog> }) {
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold tracking-[0.16em] text-primary uppercase">
-              Last 14 nights
+              Last 4 weeks
             </p>
             <CardTitle className="mt-1.5 text-xl font-semibold tracking-[-0.02em] text-foreground sm:text-2xl">
               Sleep trends
             </CardTitle>
             <CardDescription className="mt-1 text-xs leading-relaxed text-muted-foreground">
               {trend.loggedNights === 0
-                ? `Your 14-night window covers ${rangeLabel}.`
+                ? `Your 4-week window covers ${rangeLabel}.`
                 : `${meta.description} ${rangeLabel}.`}
             </CardDescription>
           </div>
@@ -439,11 +492,32 @@ export function TrendCard({ logs }: { logs: Record<string, SleepLog> }) {
               {/* Remounting per metric clears any active tooltip on tab change. */}
               <TrendChart key={metric} trend={trend} metric={metric} />
 
+              <div
+                aria-label="Chart point colors"
+                className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] font-medium text-muted-foreground"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    aria-hidden="true"
+                    className="size-2 rounded-full bg-primary"
+                  />
+                  Day off
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    aria-hidden="true"
+                    className="size-2 rounded-full bg-chart-5"
+                  />
+                  Work day
+                </span>
+              </div>
+
               <p className="sr-only">
                 Line chart of {meta.label.toLowerCase()} across the last{" "}
                 {trend.points.length} nights, {rangeLabel}.{" "}
                 {averageLabel ?? "No average yet"}.{" "}
                 {trend.loggedNights} of {trend.points.length} nights logged.
+                Dot colors show day off in lime and work day in magenta.
               </p>
             </div>
           </>

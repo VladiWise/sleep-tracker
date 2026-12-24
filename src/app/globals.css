@@ -107,7 +107,8 @@
     --chart-2: oklch(0.656 0.241 354.308);
     --chart-3: oklch(0.592 0.249 0.584);
     --chart-4: oklch(0.525 0.223 3.958);
-    --chart-5: oklch(0.459 0.187 3.815);
+    /* Brighter work-day magenta for readable chart points (preset was 2.2:1). */
+    --chart-5: oklch(0.7 0.21 320);
     --sidebar: oklch(0.218 0.008 223.9);
     --sidebar-foreground: oklch(0.987 0.002 197.1);
     --sidebar-primary: oklch(0.768 0.233 130.85);
@@ -126,11 +127,23 @@
     @apply font-sans;
     color-scheme: dark;
     -webkit-tap-highlight-color: transparent;
+    /* App-like UI: text is not selectable and long-press callouts are off. */
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
   }
   body {
     @apply bg-background text-foreground;
     min-height: 100dvh;
     text-rendering: optimizeLegibility;
+  }
+  /* Form fields must stay editable/selectable even though the UI is not. */
+  input,
+  textarea,
+  [contenteditable="true"] {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
   }
   ::selection {
     background: var(--primary);

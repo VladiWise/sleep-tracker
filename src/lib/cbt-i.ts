@@ -1,4 +1,4 @@
-import type { SleepLogInput, SleepMetrics } from "@/types/sleep";
+import type { DayType, SleepLogInput, SleepMetrics } from "@/types/sleep";
 
 export const MINUTES_PER_DAY = 24 * 60;
 
@@ -60,6 +60,19 @@ export function toLocalDateString(date: Date = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
+/**
+ * Weekday-based default used only when migrating logs saved before `dayType`
+ * existed: Monday–Friday → work day, Saturday/Sunday → day off. Returns null
+ * for an invalid calendar date so the sanitizer can drop the entry.
+ */
+export function inferDayTypeFromDate(date: string): DayType | null {
+  if (!isValidDateString(date)) return null;
+
+  const [year, month, day] = date.split("-").map(Number);
+  const weekday = new Date(year, month - 1, day).getDay();
+  return weekday === 0 || weekday === 6 ? "dayOff" : "workday";
+}
+
 /** Local date string shifted by a whole number of days from `now`. */
 export function getLocalDateOffset(
   daysOffset: number,
@@ -105,26 +118,35 @@ export function addMinutesToClockTime(time: string, minutes: number): string {
  *
  * - Sleep Latency = fell asleep at − went to bed (wrapping across midnight)
  * - Time in Bed = got out of bed − went to bed (wrapping across midnight)
- * - Total Sleep Time = Time in Bed − (Sleep Latency + Wake Up Duration)
+ * - Total Sleep Time = (final wake-up − fell asleep at) − wake-up duration
  * - Sleep Efficiency = (Total Sleep Time / Time in Bed) × 100
  *
- * Sleep efficiency is rounded to one decimal place for display. Total sleep
- * time is floored at zero defensively; valid schema-checked logs never go
- * below zero. Note that, per this app's requested formula, TST does not
- * subtract the gap between final wake-up and getting out of bed.
+ * The sleep window ends at the final wake-up, not when getting out of bed:
+ * lingering awake after waking is not counted as sleep. Sleep efficiency is
+ * rounded to one decimal place for display. Total sleep time is floored at
+ * zero defensively; valid schema-checked logs never go below zero.
  */
 export function calculateSleepMetrics(
   log: Pick<
     SleepLogInput,
-    "wentToBed" | "fellAsleepAt" | "wakeUpMinutes" | "gotOutOfBedAt"
+    | "wentToBed"
+    | "fellAsleepAt"
+    | "wokeUpAt"
+    | "wakeUpMinutes"
+    | "gotOutOfBedAt"
   >,
 ): SleepMetrics {
   const timeInBedMinutes = elapsedMinutes(log.wentToBed, log.gotOutOfBedAt);
   const sleepLatencyMinutes = elapsedMinutes(log.wentToBed, log.fellAsleepAt);
-  const totalSleepMinutes = Math.max(
+  const wakeOffsetMinutes = elapsedMinutes(log.wentToBed, log.wokeUpAt);
+  const sleepWindowMinutes = Math.max(
     0,
-    timeInBedMinutes - sleepLatencyMinutes - log.wakeUpMinutes,
+    wakeOffsetMinutes - sleepLatencyMinutes,
   );
+  const totalSleepMinutes =
+    timeInBedMinutes > 0
+      ? Math.max(0, sleepWindowMinutes - log.wakeUpMinutes)
+      : 0;
 
   const sleepEfficiency =
     timeInBedMinutes > 0

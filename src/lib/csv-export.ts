@@ -1,4 +1,5 @@
 import { calculateSleepMetrics, toLocalDateString } from "@/lib/cbt-i";
+import { getDayTypeLabel } from "@/lib/sleep-display";
 import type { SleepLog } from "@/types/sleep";
 
 /**
@@ -8,6 +9,7 @@ import type { SleepLog } from "@/types/sleep";
  */
 export const SLEEP_CSV_HEADERS = [
   "Sleep date (night of)",
+  "Day type",
   "Went to bed",
   "Fell asleep at",
   "Sleep latency (min)",
@@ -45,6 +47,7 @@ function logToCsvRow(log: SleepLog): CsvValue[] {
 
   return [
     log.date,
+    getDayTypeLabel(log.dayType),
     log.wentToBed,
     log.fellAsleepAt,
     metrics.sleepLatencyMinutes,

@@ -1,8 +1,9 @@
 import { calculateSleepMetrics, getLocalDateOffset } from "@/lib/cbt-i";
 import { formatMonthDay } from "@/lib/sleep-display";
-import type { SleepLog } from "@/types/sleep";
+import type { DayType, SleepLog } from "@/types/sleep";
 
-export const TREND_WINDOW_DAYS = 14;
+/** Rolling window shown in the dashboard trend card: 4 weeks. */
+export const TREND_WINDOW_DAYS = 28;
 
 export type TrendMetric = "efficiency" | "totalSleep" | "quality";
 
@@ -25,6 +26,8 @@ export interface TrendPoint {
   totalSleepHours: number | null;
   /** Sleep quality 1–5, or null when not logged. */
   quality: number | null;
+  /** Work day / day off for the night-of date, or null when not logged. */
+  dayType: DayType | null;
 }
 
 export interface TrendAverages {
@@ -79,6 +82,7 @@ export function buildTrendWindow(
         totalSleepMinutes: null,
         totalSleepHours: null,
         quality: null,
+        dayType: null,
       });
       continue;
     }
@@ -91,6 +95,7 @@ export function buildTrendWindow(
       totalSleepMinutes: metrics.totalSleepMinutes,
       totalSleepHours: roundTo(metrics.totalSleepMinutes / 60, 2),
       quality: log.sleepQuality,
+      dayType: log.dayType,
     });
   }
 

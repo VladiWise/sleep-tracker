@@ -22,10 +22,11 @@ const dec22 = makeStoredLog({
   napMinutes: 30,
 });
 
-// Bed 23:30 → asleep 23:50 (20m), up 07:00 (TIB 450), no wake-ups:
-// TST 430, efficiency 95.6. Optional factors left blank.
+// Bed 23:30 → asleep 23:50 (20m), wake 07:00 (TIB 450), no wake-ups:
+// Sleep window 430m, TST 430, efficiency 95.6. Optional factors left blank.
 const dec20 = makeStoredLog({
   date: "2026-12-20",
+  dayType: "dayOff",
   wentToBed: "23:30",
   fellAsleepAt: "23:50",
   wokeUpAt: "07:00",
@@ -91,16 +92,18 @@ describe("sleepLogsToCsv", () => {
     expect(lines[0]).toBe(SLEEP_CSV_HEADERS.join(","));
 
     // Order: Dec 10, Dec 20, Dec 22 regardless of insertion order.
+    // Dec 10: asleep 00:30 → wake 06:00 = 330m window − 30m WASO = 300m TST.
     expect(lines[1]?.split(",")).toEqual([
       "2026-12-10",
+      "Work day",
       "00:00",
       "00:30",
       "30",
       "06:00",
       "06:30",
       "390",
-      "330",
-      "84.6",
+      "300",
+      "76.9",
       "1",
       "30",
       "2",
@@ -115,6 +118,7 @@ describe("sleepLogsToCsv", () => {
 
     expect(lines[2]?.split(",")).toEqual([
       "2026-12-20",
+      "Day off",
       "23:30",
       "23:50",
       "20",
@@ -135,16 +139,19 @@ describe("sleepLogsToCsv", () => {
       "7",
     ]);
 
+    // Dec 22: asleep 23:20 → wake 06:30 = 430m window − 30m WASO = 400m TST.
+    // The 06:30 → 07:00 gap before getting out of bed is not counted as sleep.
     expect(lines[3]?.split(",")).toEqual([
       "2026-12-22",
+      "Work day",
       "23:00",
       "23:20",
       "20",
       "06:30",
       "07:00",
       "480",
-      "430",
-      "89.6",
+      "400",
+      "83.3",
       "2",
       "30",
       "4",
@@ -180,8 +187,8 @@ describe("sleepLogsToCsv", () => {
       .split("\r\n");
     const row = lines[1]?.split(",") ?? [];
 
-    // Columns 13–16 are caffeine, caffeine time, nap taken, nap duration.
-    expect(row.slice(12, 16)).toEqual(["No", "", "No", ""]);
+    // Columns 14–17 are caffeine, caffeine time, nap taken, nap duration.
+    expect(row.slice(13, 17)).toEqual(["No", "", "No", ""]);
   });
 });
 

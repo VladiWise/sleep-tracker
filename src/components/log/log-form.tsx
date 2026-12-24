@@ -44,6 +44,7 @@ import {
   isValidDateString,
 } from "@/lib/cbt-i";
 import {
+  DAY_TYPE_META,
   formatSleepDate,
   formatSleepDateLong,
   getSleepQualityLabel,
@@ -52,9 +53,15 @@ import {
 import { sleepLogInputSchema } from "@/lib/sleep-log";
 import { cn } from "@/lib/utils";
 import { useSleepStore } from "@/store/use-sleep-store";
-import type { SleepLog, SleepLogInput, SleepMetrics } from "@/types/sleep";
+import type {
+  DayType,
+  SleepLog,
+  SleepLogInput,
+  SleepMetrics,
+} from "@/types/sleep";
 
 const QUALITY_SCORES = [1, 2, 3, 4, 5] as const;
+const DAY_TYPES: readonly DayType[] = ["workday", "dayOff"];
 const TWO_COLUMN_GRID =
   "grid grid-cols-1 gap-4 min-[360px]:grid-cols-2 min-[360px]:gap-x-3";
 
@@ -65,6 +72,7 @@ const TWO_COLUMN_GRID =
  */
 type LogFormValues = {
   date: string;
+  dayType: DayType | "";
   wentToBed: string;
   fellAsleepAt: string;
   wokeUpAt: string;
@@ -83,6 +91,7 @@ type LogFormValues = {
 
 const EMPTY_FORM_VALUES = {
   date: "",
+  dayType: "",
   wentToBed: "",
   fellAsleepAt: "",
   wokeUpAt: "",
@@ -104,6 +113,7 @@ function toFormValues(log: SleepLog | undefined, date: string): LogFormValues {
 
   return {
     date: log.date,
+    dayType: log.dayType,
     wentToBed: log.wentToBed,
     fellAsleepAt: log.fellAsleepAt,
     wokeUpAt: log.wokeUpAt,
@@ -128,6 +138,7 @@ function emptyToNull(value: string): string | null {
 function toSleepLogInput(values: LogFormValues): SleepLogInput {
   return {
     date: values.date,
+    dayType: values.dayType as DayType,
     wentToBed: values.wentToBed,
     fellAsleepAt: values.fellAsleepAt,
     wokeUpAt: values.wokeUpAt,
@@ -212,15 +223,14 @@ function calculatePreview(values: LogFormValues): SleepMetrics | null {
   const timeInBed = elapsedMinutes(wentToBed, gotOutOfBedAt);
   const sleepOffset = elapsedMinutes(wentToBed, fellAsleepAt);
   const wakeOffset = elapsedMinutes(wentToBed, wokeUpAt);
-  const awakeMinutes = sleepOffset + wakeUpMinutes;
+  const sleepWindow = wakeOffset - sleepOffset;
 
   if (
     timeInBed <= 0 ||
     sleepOffset >= timeInBed ||
     wakeOffset > timeInBed ||
-    sleepOffset > wakeOffset ||
-    awakeMinutes > timeInBed ||
-    awakeMinutes > wakeOffset
+    sleepWindow <= 0 ||
+    wakeUpMinutes > sleepWindow
   ) {
     return null;
   }
@@ -228,6 +238,7 @@ function calculatePreview(values: LogFormValues): SleepMetrics | null {
   return calculateSleepMetrics({
     wentToBed,
     fellAsleepAt,
+    wokeUpAt,
     wakeUpMinutes,
     gotOutOfBedAt,
   });
@@ -523,203 +534,6 @@ function LogFormFields({
         <Card className="bg-card/85 ring-border">
           <CardHeader>
             <SectionHeader
-              icon={Moon}
-              title="Your night"
-              description="When you got into bed, when you fell asleep, and when you got up."
-            />
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <FormInput
-              id="date"
-              label="Night of"
-              type="date"
-              max={yesterday}
-              hint="The evening you went to bed."
-              error={errors.date?.message}
-              {...dateField}
-            />
-
-            {willReplaceExisting && existingForDate ? (
-              <ReplaceNotice date={selectedDate} onLoad={handleLoadSaved} />
-            ) : null}
-
-            <div className={TWO_COLUMN_GRID}>
-              <FormInput
-                id="wentToBed"
-                label="Went to bed"
-                type="time"
-                error={errors.wentToBed?.message}
-                {...register("wentToBed")}
-              />
-              <FormInput
-                id="fellAsleepAt"
-                label="Fell asleep at"
-                type="time"
-                error={errors.fellAsleepAt?.message}
-                {...register("fellAsleepAt")}
-              />
-              <FormInput
-                id="wokeUpAt"
-                label="Final wake-up"
-                type="time"
-                error={errors.wokeUpAt?.message}
-                {...register("wokeUpAt")}
-              />
-              <FormInput
-                id="gotOutOfBedAt"
-                label="Got out of bed"
-                type="time"
-                error={errors.gotOutOfBedAt?.message}
-                {...register("gotOutOfBedAt")}
-              />
-            </div>
-
-            <div className="h-px bg-border" role="presentation" />
-
-            <div className={TWO_COLUMN_GRID}>
-              <FormInput
-                id="wakeUpCount"
-                label="Night wake-ups"
-                type="number"
-                inputMode="numeric"
-                min={0}
-                max={100}
-                step={1}
-                placeholder="0"
-                error={errors.wakeUpCount?.message}
-                {...register("wakeUpCount", {
-                  valueAsNumber: true,
-                  onChange: (event) => {
-                    const nextCount = event.target.valueAsNumber;
-                    if (Number.isNaN(nextCount) || nextCount === 0) {
-                      setValue("wakeUpMinutes", 0, { shouldValidate: false });
-                    }
-                  },
-                })}
-              />
-              <FormInput
-                id="wakeUpMinutes"
-                label="Awake at night"
-                type="number"
-                inputMode="numeric"
-                min={0}
-                max={1440}
-                step={1}
-                unit="min"
-                readOnly={noWakeUps}
-                hint={
-                  noWakeUps
-                    ? "Stays at 0 when there are no wake-ups."
-                    : undefined
-                }
-                error={errors.wakeUpMinutes?.message}
-                className={cn(noWakeUps && "bg-input/20")}
-                {...register("wakeUpMinutes", { valueAsNumber: true })}
-              />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-card/85 ring-border">
-          <CardHeader>
-            <SectionHeader
-              icon={HeartPulse}
-              title="How did it feel?"
-              description="Rate the quality of the night as a whole."
-            />
-          </CardHeader>
-          <CardContent>
-            <Controller
-              control={control}
-              name="sleepQuality"
-              render={({ field }) => {
-                const selected = Number.isFinite(field.value)
-                  ? field.value
-                  : null;
-
-                return (
-                  <div>
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                      <span
-                        id="sleepQuality-label"
-                        className="text-sm font-medium text-foreground"
-                      >
-                        Sleep quality
-                      </span>
-                      <span className="text-xs font-medium text-muted-foreground">
-                        {selected
-                          ? `${selected}/5 · ${getSleepQualityLabel(selected)}`
-                          : "Choose 1–5"}
-                      </span>
-                    </div>
-
-                    <div
-                      role="radiogroup"
-                      aria-labelledby="sleepQuality-label"
-                      aria-invalid={errors.sleepQuality ? true : undefined}
-                      aria-describedby={
-                        errors.sleepQuality
-                          ? "sleepQuality-error"
-                          : "sleepQuality-scale"
-                      }
-                      className="mt-3 grid grid-cols-5 gap-2"
-                    >
-                      {QUALITY_SCORES.map((score) => {
-                        const checked = selected === score;
-
-                        return (
-                          <label
-                            key={score}
-                            className={cn(
-                              "flex h-14 cursor-pointer items-center justify-center rounded-2xl border text-lg font-semibold tabular-nums transition-all has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50",
-                              checked
-                                ? "border-primary bg-primary text-primary-foreground shadow-lg shadow-primary/10"
-                                : "border-border bg-background/40 text-foreground hover:bg-muted",
-                            )}
-                          >
-                            <input
-                              ref={score === 1 ? field.ref : undefined}
-                              type="radio"
-                              name={field.name}
-                              value={score}
-                              checked={checked}
-                              onChange={() => field.onChange(score)}
-                              onBlur={field.onBlur}
-                              className="sr-only"
-                            />
-                            {score}
-                          </label>
-                        );
-                      })}
-                    </div>
-
-                    <div
-                      id="sleepQuality-scale"
-                      className="mt-2.5 flex items-center justify-between text-[11px] font-medium text-muted-foreground"
-                    >
-                      <span>Very poor</span>
-                      <span>Very good</span>
-                    </div>
-
-                    {errors.sleepQuality ? (
-                      <p
-                        id="sleepQuality-error"
-                        role="alert"
-                        className="mt-2 text-[13px] leading-snug text-destructive"
-                      >
-                        {errors.sleepQuality.message}
-                      </p>
-                    ) : null}
-                  </div>
-                );
-              }}
-            />
-          </CardContent>
-        </Card>
-
-        <Card className="bg-card/85 ring-border">
-          <CardHeader>
-            <SectionHeader
               icon={Coffee}
               title="Before bedtime"
               description="Everyday factors that can shape how the night goes."
@@ -901,6 +715,286 @@ function LogFormFields({
                 )}
               />
             </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-card/85 ring-border">
+          <CardHeader>
+            <SectionHeader
+              icon={Moon}
+              title="Your night"
+              description="When you got into bed, when you fell asleep, and when you got up."
+            />
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <FormInput
+              id="date"
+              label="Night of"
+              type="date"
+              max={yesterday}
+              hint="The evening you went to bed."
+              error={errors.date?.message}
+              {...dateField}
+            />
+
+            <Controller
+              control={control}
+              name="dayType"
+              render={({ field }) => (
+                <div>
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                    <span
+                      id="dayType-label"
+                      className="text-sm font-medium text-foreground"
+                    >
+                      Day type
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      For this sleep date
+                    </span>
+                  </div>
+
+                  <div
+                    role="radiogroup"
+                    aria-labelledby="dayType-label"
+                    aria-invalid={errors.dayType ? true : undefined}
+                    aria-describedby={
+                      errors.dayType ? "dayType-error" : "dayType-hint"
+                    }
+                    className="mt-2 grid grid-cols-2 gap-2"
+                  >
+                    {DAY_TYPES.map((dayType) => {
+                      const checked = field.value === dayType;
+                      const meta = DAY_TYPE_META[dayType];
+
+                      return (
+                        <label
+                          key={dayType}
+                          className={cn(
+                            "flex h-12 cursor-pointer items-center gap-2.5 rounded-2xl border px-3.5 text-sm font-medium transition-all has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50",
+                            checked
+                              ? "border-primary bg-primary/10 text-foreground shadow-sm shadow-primary/10"
+                              : "border-border bg-background/40 text-muted-foreground hover:bg-muted hover:text-foreground",
+                          )}
+                        >
+                          <input
+                            ref={
+                              dayType === DAY_TYPES[0] ? field.ref : undefined
+                            }
+                            type="radio"
+                            name={field.name}
+                            value={dayType}
+                            checked={checked}
+                            onChange={() => field.onChange(dayType)}
+                            onBlur={field.onBlur}
+                            className="sr-only"
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="size-2.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: meta.color }}
+                          />
+                          {meta.label}
+                        </label>
+                      );
+                    })}
+                  </div>
+
+                  {errors.dayType ? (
+                    <p
+                      id="dayType-error"
+                      role="alert"
+                      className="mt-2 text-[13px] leading-snug text-destructive"
+                    >
+                      {errors.dayType.message}
+                    </p>
+                  ) : (
+                    <p
+                      id="dayType-hint"
+                      className="mt-2 text-xs leading-relaxed text-muted-foreground"
+                    >
+                      Colors the dot for this night in your 4-week trends.
+                    </p>
+                  )}
+                </div>
+              )}
+            />
+
+            {willReplaceExisting && existingForDate ? (
+              <ReplaceNotice date={selectedDate} onLoad={handleLoadSaved} />
+            ) : null}
+
+            <div className={TWO_COLUMN_GRID}>
+              <FormInput
+                id="wentToBed"
+                label="Went to bed"
+                type="time"
+                error={errors.wentToBed?.message}
+                {...register("wentToBed")}
+              />
+              <FormInput
+                id="fellAsleepAt"
+                label="Fell asleep at"
+                type="time"
+                error={errors.fellAsleepAt?.message}
+                {...register("fellAsleepAt")}
+              />
+              <FormInput
+                id="wokeUpAt"
+                label="Final wake-up"
+                type="time"
+                error={errors.wokeUpAt?.message}
+                {...register("wokeUpAt")}
+              />
+              <FormInput
+                id="gotOutOfBedAt"
+                label="Got out of bed"
+                type="time"
+                error={errors.gotOutOfBedAt?.message}
+                {...register("gotOutOfBedAt")}
+              />
+            </div>
+
+            <div className="h-px bg-border" role="presentation" />
+
+            <div className={TWO_COLUMN_GRID}>
+              <FormInput
+                id="wakeUpCount"
+                label="Night wake-ups"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={100}
+                step={1}
+                placeholder="0"
+                error={errors.wakeUpCount?.message}
+                {...register("wakeUpCount", {
+                  valueAsNumber: true,
+                  onChange: (event) => {
+                    const nextCount = event.target.valueAsNumber;
+                    if (Number.isNaN(nextCount) || nextCount === 0) {
+                      setValue("wakeUpMinutes", 0, { shouldValidate: false });
+                    }
+                  },
+                })}
+              />
+              <FormInput
+                id="wakeUpMinutes"
+                label="Awake at night"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={1440}
+                step={1}
+                unit="min"
+                readOnly={noWakeUps}
+                hint={
+                  noWakeUps
+                    ? "Stays at 0 when there are no wake-ups."
+                    : undefined
+                }
+                error={errors.wakeUpMinutes?.message}
+                className={cn(noWakeUps && "bg-input/20")}
+                {...register("wakeUpMinutes", { valueAsNumber: true })}
+              />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-card/85 ring-border">
+          <CardHeader>
+            <SectionHeader
+              icon={HeartPulse}
+              title="How did it feel?"
+              description="Rate the quality of the night as a whole."
+            />
+          </CardHeader>
+          <CardContent>
+            <Controller
+              control={control}
+              name="sleepQuality"
+              render={({ field }) => {
+                const selected = Number.isFinite(field.value)
+                  ? field.value
+                  : null;
+
+                return (
+                  <div>
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                      <span
+                        id="sleepQuality-label"
+                        className="text-sm font-medium text-foreground"
+                      >
+                        Sleep quality
+                      </span>
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {selected
+                          ? `${selected}/5 · ${getSleepQualityLabel(selected)}`
+                          : "Choose 1–5"}
+                      </span>
+                    </div>
+
+                    <div
+                      role="radiogroup"
+                      aria-labelledby="sleepQuality-label"
+                      aria-invalid={errors.sleepQuality ? true : undefined}
+                      aria-describedby={
+                        errors.sleepQuality
+                          ? "sleepQuality-error"
+                          : "sleepQuality-scale"
+                      }
+                      className="mt-3 grid grid-cols-5 gap-2"
+                    >
+                      {QUALITY_SCORES.map((score) => {
+                        const checked = selected === score;
+
+                        return (
+                          <label
+                            key={score}
+                            className={cn(
+                              "flex h-14 cursor-pointer items-center justify-center rounded-2xl border text-lg font-semibold tabular-nums transition-all has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50",
+                              checked
+                                ? "border-primary bg-primary text-primary-foreground shadow-lg shadow-primary/10"
+                                : "border-border bg-background/40 text-foreground hover:bg-muted",
+                            )}
+                          >
+                            <input
+                              ref={score === 1 ? field.ref : undefined}
+                              type="radio"
+                              name={field.name}
+                              value={score}
+                              checked={checked}
+                              onChange={() => field.onChange(score)}
+                              onBlur={field.onBlur}
+                              className="sr-only"
+                            />
+                            {score}
+                          </label>
+                        );
+                      })}
+                    </div>
+
+                    <div
+                      id="sleepQuality-scale"
+                      className="mt-2.5 flex items-center justify-between text-[11px] font-medium text-muted-foreground"
+                    >
+                      <span>Very poor</span>
+                      <span>Very good</span>
+                    </div>
+
+                    {errors.sleepQuality ? (
+                      <p
+                        id="sleepQuality-error"
+                        role="alert"
+                        className="mt-2 text-[13px] leading-snug text-destructive"
+                      >
+                        {errors.sleepQuality.message}
+                      </p>
+                    ) : null}
+                  </div>
+                );
+              }}
+            />
           </CardContent>
         </Card>
 

@@ -12,21 +12,26 @@ backend: all logs stay on the device.
 
 **Phases 1–4 complete** — project foundation, PWA shell, data layer, CBT-I
 calculations, mobile app shell, dashboard summary, validated sleep log form,
-14-day Recharts trends, history with edit/delete, and therapist CSV export.
+4-week Recharts trends with work-day/day-off markers, history with edit/delete,
+and therapist CSV export.
 
 ## What works now
 
 - **Dashboard (`/`)** — last night's Sleep Efficiency, Total Sleep Time, and
   quality, with time in bed, sleep latency, WASO, and wake-up count. Empty
   state when no nights are logged yet.
-- **Log form (`/log`)** — mobile-first entry for the night-of date, bed time,
-  time you fell asleep, wake-up times, wake-ups, quality (1–5), and pre-bedtime
-  factors (caffeine, nap, last meal, screens, stress 1–10). Shows Time in Bed,
-  TST, and Sleep Efficiency live as you type.
-- **14-day trends** — Recharts line chart on the dashboard with tabs for
+- **Log form (`/log`)** — mobile-first entry ordered Before bedtime → Your
+  night → How did it feel? Tracks the night-of date, required work-day/day-off
+  marker, bed time, time you fell asleep, final wake-up, wake-up times,
+  wake-ups, quality (1–5), and pre-bedtime factors (caffeine, nap, last meal,
+  screens, stress 1–10). Shows Time in Bed, TST, and Sleep Efficiency live as
+  you type.
+- **4-week trends** — Recharts line chart on the dashboard with tabs for
   Sleep Efficiency (with the 85% reference line), Total Sleep Time, and Sleep
-  Quality. Missing nights stay as gaps, only the last 14 nights ending
-  yesterday are included, and each tab shows the logged-night average.
+  Quality. Missing nights stay as gaps, the last 28 nights ending yesterday are
+  included, and each tab shows the logged-night average. Chart points are
+  colored by day type: **lime (`--primary`) for a day off**, **magenta
+  (`--chart-5`) for a work day**, with a legend and day type in the tooltip.
   Tooltips work with mouse, keyboard, and touch.
 - **History (`/history`)** — every logged night, newest first, with efficiency,
   total sleep, time in bed, latency, quality, and wake-up summary. Each entry
@@ -36,8 +41,8 @@ calculations, mobile app shell, dashboard summary, validated sleep log form,
   oldest first, as `sleep-diary-YYYY-MM-DD.csv`. The file is UTF-8 with a BOM
   and CRLF line endings for spreadsheets, with raw inputs, Yes/No factors, and
   calculated CBT-I columns:
-  - Sleep date (night of), Went to bed, Fell asleep at, Sleep latency (min),
-    Final wake-up, Got out of bed
+  - Sleep date (night of), Day type, Went to bed, Fell asleep at, Sleep latency
+    (min), Final wake-up, Got out of bed
   - Time in bed (min), Total sleep time (min), Sleep efficiency (%)
   - Wake-ups (count), Wake after sleep onset (min), Sleep quality (1-5)
   - Caffeine, Last caffeine (time), Nap taken, Nap duration (min), Last meal
@@ -71,20 +76,26 @@ requires the app to be served over HTTPS (or localhost).
 - One `SleepLog` per night, keyed by its **night-of date**: the evening the
   night starts. The log form defaults to yesterday's local date.
 - Raw inputs are flat (`HH:mm` clock times, integer minutes, boolean/count
-  flags, 1–5 quality, 1–10 stress) for clean CSV export later.
+  flags, `dayType`, 1–5 quality, 1–10 stress) for clean CSV export later.
+- `dayType` is `workday` or `dayOff` for the night-of date. It is required for
+  new logs and inferred during migration for older logs.
 - Sleep onset is recorded as **`fellAsleepAt`** (a clock time), not as a
   latency in minutes. Sleep latency is derived from `wentToBed` → `fellAsleepAt`.
 - Derived CBT-I metrics are never persisted:
   - Sleep Latency = `fellAsleepAt − wentToBed` (wrapping across midnight)
   - Time in Bed = `gotOutOfBedAt − wentToBed` (wrapping across midnight)
-  - Total Sleep Time = Time in Bed − (Sleep Latency + `wakeUpMinutes`)
+  - Sleep Window = `wokeUpAt − fellAsleepAt` (ends at final wake-up)
+  - Total Sleep Time = Sleep Window − `wakeUpMinutes`
   - Sleep Efficiency = TST / Time in Bed × 100
-- `totalSleepMinutes` is floored at zero defensively. The requested TST formula
-  does not subtract the gap between final wake-up and getting out of bed.
+- The gap between final wake-up and getting out of bed is **not** counted as
+  sleep. `totalSleepMinutes` is floored at zero defensively.
 - Logs are stored in `localStorage` under the key `sleep-tracker` via Zustand's
   `persist` middleware, with schema validation on save and rehydration.
-- Persisted version 1 logs (which stored `sleepLatencyMinutes`) are migrated
-  automatically on load: `fellAsleepAt = wentToBed + sleepLatencyMinutes`.
+- Persisted store version 3 migrations run automatically on load:
+  - v1 → v2: `fellAsleepAt = wentToBed + sleepLatencyMinutes`
+  - v2 → v3: infer `dayType` from the night-of weekday (Mon–Fri work day,
+    Sat–Sun day off); edit any migrated night to correct it.
+- App UI text is non-selectable; form fields remain selectable/editable.
 
 ## Project layout
 
@@ -109,7 +120,7 @@ src/
     dashboard/
       dashboard-view.tsx          # hydrated dashboard, empty state, skeleton
       summary-card.tsx            # last night's efficiency ring, TST, quality
-      trend-card.tsx              # 14-night Recharts trends + accessible tabs
+      trend-card.tsx              # 28-night Recharts trends, day-type dots, tabs
     history/
       history-view.tsx            # sorted history list, export, delete dialog
     log/
@@ -123,7 +134,7 @@ src/
     csv-export.ts                 # CSV escaping, row mapping, download bundle
     sleep-display.ts              # date, quality, and efficiency display helpers
     sleep-log.ts                  # Zod schema + normalization/sanitization + migration
-    sleep-trends.ts               # 14-night trend window, gaps, and averages
+    sleep-trends.ts               # 28-night trend window, gaps, and averages
     utils.ts                      # shadcn cn re-export
   store/
     use-sleep-store.ts            # Zustand store + persist middleware
@@ -148,11 +159,16 @@ public/
 - Static assets and runtime data are handled by Serwist's `defaultCache`.
 - `next build` generates `/serwist/sw.js` from `src/app/sw.ts`.
 
-## Data ownership
+## Data ownership & storage capacity
 
 Everything is stored locally on the device running the app. Clearing browser
 storage or uninstalling the PWA removes the diary; export a CSV regularly if you
 want a separate backup to share with your therapist.
+
+Logs live in one JSON blob in `localStorage` under `sleep-tracker`. A typical
+night is roughly 400 characters, so even a conservative 5 MB browser quota
+holds several thousand nights (roughly 15+ years of daily logs); browser quotas
+and encoding vary. PWA asset caches use Cache Storage separately.
 
 ## Possible next steps
 

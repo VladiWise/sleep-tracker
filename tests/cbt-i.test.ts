@@ -6,6 +6,7 @@ import {
   formatDuration,
   getLocalDateOffset,
   getYesterdayDateString,
+  inferDayTypeFromDate,
   isValidClockTime,
   isValidDateString,
   parseTimeToMinutes,
@@ -74,6 +75,16 @@ describe("date helpers", () => {
       "2025-12-31",
     );
   });
+
+  it("infers work days on Mon–Fri and days off on weekends for migrations", () => {
+    expect(inferDayTypeFromDate("2026-12-21")).toBe("workday"); // Monday
+    expect(inferDayTypeFromDate("2026-12-24")).toBe("workday"); // Thursday
+    expect(inferDayTypeFromDate("2026-12-25")).toBe("workday"); // Friday
+    expect(inferDayTypeFromDate("2026-12-19")).toBe("dayOff"); // Saturday
+    expect(inferDayTypeFromDate("2026-12-20")).toBe("dayOff"); // Sunday
+    expect(inferDayTypeFromDate("2026-02-30")).toBeNull();
+    expect(inferDayTypeFromDate("not-a-date")).toBeNull();
+  });
 });
 
 describe("formatDuration", () => {
@@ -87,19 +98,22 @@ describe("formatDuration", () => {
 });
 
 describe("calculateSleepMetrics", () => {
-  it("derives sleep latency and calculates TIB, TST, and SE across midnight", () => {
+  it("ends the sleep window at final wake-up instead of getting out of bed", () => {
     const metrics = calculateSleepMetrics({
       wentToBed: "23:00",
       fellAsleepAt: "23:20",
+      wokeUpAt: "06:30",
       wakeUpMinutes: 30,
       gotOutOfBedAt: "07:00",
     });
 
+    // Sleep window 23:20 → 06:30 = 430m; minus 30m WASO = 400m. The
+    // 06:30 → 07:00 gap in bed is not counted as sleep.
     expect(metrics).toEqual({
       timeInBedMinutes: 480,
       sleepLatencyMinutes: 20,
-      totalSleepMinutes: 430,
-      sleepEfficiency: 89.6,
+      totalSleepMinutes: 400,
+      sleepEfficiency: 83.3,
     });
   });
 
@@ -107,6 +121,7 @@ describe("calculateSleepMetrics", () => {
     const metrics = calculateSleepMetrics({
       wentToBed: "01:00",
       fellAsleepAt: "01:15",
+      wokeUpAt: "07:45",
       wakeUpMinutes: 10,
       gotOutOfBedAt: "08:00",
     });
@@ -114,8 +129,8 @@ describe("calculateSleepMetrics", () => {
     expect(metrics).toEqual({
       timeInBedMinutes: 420,
       sleepLatencyMinutes: 15,
-      totalSleepMinutes: 395,
-      sleepEfficiency: 94,
+      totalSleepMinutes: 380,
+      sleepEfficiency: 90.5,
     });
   });
 
@@ -123,6 +138,7 @@ describe("calculateSleepMetrics", () => {
     const metrics = calculateSleepMetrics({
       wentToBed: "23:50",
       fellAsleepAt: "00:15",
+      wokeUpAt: "06:45",
       wakeUpMinutes: 20,
       gotOutOfBedAt: "07:00",
     });
@@ -130,15 +146,29 @@ describe("calculateSleepMetrics", () => {
     expect(metrics).toEqual({
       timeInBedMinutes: 430,
       sleepLatencyMinutes: 25,
-      totalSleepMinutes: 385,
-      sleepEfficiency: 89.5,
+      totalSleepMinutes: 370,
+      sleepEfficiency: 86,
     });
+  });
+
+  it("counts all time as awake when WASO equals the sleep window", () => {
+    const metrics = calculateSleepMetrics({
+      wentToBed: "23:00",
+      fellAsleepAt: "23:20",
+      wokeUpAt: "06:30",
+      wakeUpMinutes: 430,
+      gotOutOfBedAt: "07:00",
+    });
+
+    expect(metrics.totalSleepMinutes).toBe(0);
+    expect(metrics.sleepEfficiency).toBe(0);
   });
 
   it("reports zero efficiency when time in bed is zero", () => {
     const metrics = calculateSleepMetrics({
       wentToBed: "23:00",
       fellAsleepAt: "23:20",
+      wokeUpAt: "06:30",
       wakeUpMinutes: 30,
       gotOutOfBedAt: "23:00",
     });
@@ -155,6 +185,7 @@ describe("calculateSleepMetrics", () => {
     const metrics = calculateSleepMetrics({
       wentToBed: "23:00",
       fellAsleepAt: "23:50",
+      wokeUpAt: "23:55",
       wakeUpMinutes: 30,
       gotOutOfBedAt: "00:00",
     });

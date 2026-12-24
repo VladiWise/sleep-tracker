@@ -4,14 +4,18 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import {
   migrateV1SleepLogs,
+  migrateV2SleepLogs,
   parseSleepLogInput,
   sanitizePersistedSleepLogs,
 } from "@/lib/sleep-log";
 import type { SleepLog, SleepLogInput } from "@/types/sleep";
 
 export const SLEEP_STORE_NAME = "sleep-tracker";
-/** v2 replaced stored sleep latency minutes with a `fellAsleepAt` clock time. */
-export const SLEEP_STORE_VERSION = 2;
+/**
+ * v2 replaced stored sleep latency minutes with a `fellAsleepAt` clock time.
+ * v3 adds the work-day / day-off marker (`dayType`).
+ */
+export const SLEEP_STORE_VERSION = 3;
 
 export interface SleepState {
   /** All saved nights, keyed by their night-of `date`. Never contains metrics. */
@@ -88,13 +92,12 @@ export const useSleepStore = create<SleepState>()(
           | Partial<PersistedSleepState>
           | undefined;
 
-        if (version < 2) {
-          return {
-            logs: migrateV1SleepLogs(persisted?.logs),
-          } as PersistedSleepState;
-        }
+        let logs: unknown = persisted?.logs;
 
-        return persistedState as PersistedSleepState;
+        if (version < 2) logs = migrateV1SleepLogs(logs);
+        if (version < 3) logs = migrateV2SleepLogs(logs);
+
+        return { logs } as PersistedSleepState;
       },
       merge: (persistedState, currentState) => {
         const persisted = persistedState as

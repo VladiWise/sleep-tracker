@@ -6,6 +6,7 @@ export function makeSleepLogInput(
 ): SleepLogInput {
   return {
     date: "2026-12-22",
+    dayType: "workday",
     wentToBed: "23:00",
     fellAsleepAt: "23:20",
     wokeUpAt: "06:30",

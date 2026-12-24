@@ -1,5 +1,21 @@
+import type { DayType } from "@/types/sleep";
+
 /** Common CBT-I reference point for sleep efficiency (in percent). */
 export const EFFICIENCY_REFERENCE = 85;
+
+/** Labels and chart colors for the work-day / day-off marker. */
+export const DAY_TYPE_META: Record<
+  DayType,
+  { label: string; color: string }
+> = {
+  workday: { label: "Work day", color: "var(--chart-5)" },
+  dayOff: { label: "Day off", color: "var(--primary)" },
+};
+
+/** Human-readable label for a day type. */
+export function getDayTypeLabel(dayType: DayType): string {
+  return DAY_TYPE_META[dayType].label;
+}
 
 const SLEEP_QUALITY_LABELS = [
   "Very poor",

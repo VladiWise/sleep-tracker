@@ -1,3 +1,6 @@
+/** Whether the night-of date was a working day or a day off. */
+export type DayType = "workday" | "dayOff";
+
 /**
  * Raw, user-entered sleep diary row.
  *
@@ -12,6 +15,9 @@ export interface SleepLogInput {
    * even if you got into bed after midnight or woke up on the 23rd.
    */
   date: string;
+
+  /** Work day or day off, for the same night-of date. */
+  dayType: DayType;
 
   /** Time you got into bed and tried to sleep. */
   wentToBed: string;
@@ -63,7 +69,10 @@ export interface SleepMetrics {
   timeInBedMinutes: number;
   /** Minutes from getting into bed to falling asleep (`wentToBed` → `fellAsleepAt`). */
   sleepLatencyMinutes: number;
-  /** Time in bed minus sleep latency and wake-up duration, in minutes. */
+  /**
+   * Minutes asleep: `(wokeUpAt − fellAsleepAt) − wakeUpMinutes`.
+   * Time awake after the final wake-up (before getting out of bed) is excluded.
+   */
   totalSleepMinutes: number;
   /** Total sleep time divided by time in bed, as a percentage (1 decimal). */
   sleepEfficiency: number;

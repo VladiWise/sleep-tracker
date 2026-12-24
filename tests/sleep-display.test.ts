@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  DAY_TYPE_META,
   EFFICIENCY_REFERENCE,
   formatMonthDay,
   formatSleepDate,
   formatSleepDateLong,
+  getDayTypeLabel,
   getSleepQualityLabel,
   meetsEfficiencyReference,
 } from "@/lib/sleep-display";
@@ -15,6 +17,15 @@ describe("sleep quality labels", () => {
     expect(getSleepQualityLabel(5)).toBe("Very good");
     expect(getSleepQualityLabel(0)).toBe("Not rated");
     expect(getSleepQualityLabel(Number.NaN)).toBe("Not rated");
+  });
+});
+
+describe("day type display", () => {
+  it("maps work day and day off to labels and chart colors", () => {
+    expect(getDayTypeLabel("workday")).toBe("Work day");
+    expect(getDayTypeLabel("dayOff")).toBe("Day off");
+    expect(DAY_TYPE_META.workday.color).toBe("var(--chart-5)");
+    expect(DAY_TYPE_META.dayOff.color).toBe("var(--primary)");
   });
 });
 
