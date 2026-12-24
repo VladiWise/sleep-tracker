@@ -14,7 +14,6 @@ import {
   Check,
   Coffee,
   HeartPulse,
-  Info,
   Loader2,
   Moon,
   ShieldCheck,
@@ -45,7 +44,6 @@ import {
 } from "@/lib/cbt-i";
 import {
   DAY_TYPE_META,
-  formatSleepDate,
   formatSleepDateLong,
   getSleepQualityLabel,
   meetsEfficiencyReference,
@@ -87,6 +85,7 @@ type LogFormValues = {
   lastMealTime: string;
   screensUntil: string;
   stressLevel: number;
+  beforeBedNotes: string;
 };
 
 const EMPTY_FORM_VALUES = {
@@ -106,6 +105,7 @@ const EMPTY_FORM_VALUES = {
   lastMealTime: "",
   screensUntil: "",
   stressLevel: 5,
+  beforeBedNotes: "",
 } satisfies LogFormValues;
 
 function toFormValues(log: SleepLog | undefined, date: string): LogFormValues {
@@ -128,6 +128,7 @@ function toFormValues(log: SleepLog | undefined, date: string): LogFormValues {
     lastMealTime: log.lastMealTime ?? "",
     screensUntil: log.screensUntil ?? "",
     stressLevel: log.stressLevel,
+    beforeBedNotes: log.beforeBedNotes ?? "",
   };
 }
 
@@ -153,6 +154,7 @@ function toSleepLogInput(values: LogFormValues): SleepLogInput {
     lastMealTime: emptyToNull(values.lastMealTime),
     screensUntil: emptyToNull(values.screensUntil),
     stressLevel: values.stressLevel,
+    beforeBedNotes: emptyToNull(values.beforeBedNotes),
   };
 }
 
@@ -377,43 +379,6 @@ function SectionHeader({
   );
 }
 
-function ReplaceNotice({
-  date,
-  onLoad,
-}: {
-  date: string;
-  onLoad: () => void;
-}) {
-  return (
-    <div
-      role="status"
-      className="flex flex-col gap-3 rounded-2xl border border-chart-1/25 bg-chart-1/[0.06] p-3.5 min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between"
-    >
-      <div className="flex items-start gap-2.5">
-        <Info
-          className="mt-0.5 size-4 shrink-0 text-chart-1"
-          aria-hidden="true"
-        />
-        <p className="text-[13px] leading-relaxed text-muted-foreground">
-          You already have a saved log for{" "}
-          <span className="font-medium text-foreground">
-            {formatSleepDate(date)}
-          </span>
-          . Saving now will replace it.
-        </p>
-      </div>
-      <Button
-        type="button"
-        variant="outline"
-        className="h-11 shrink-0 self-start border-border bg-background/50 px-4 min-[420px]:self-auto"
-        onClick={onLoad}
-      >
-        Load saved entry
-      </Button>
-    </div>
-  );
-}
-
 function LogFormFields({
   initialDate,
   logs,
@@ -459,29 +424,35 @@ function LogFormFields({
   const existingForDate = selectedDateIsValid ? logs[selectedDate] : undefined;
   const isEditingLoaded =
     loadedDate !== null && loadedDate === selectedDate && Boolean(existingForDate);
-  const willReplaceExisting = Boolean(existingForDate) && !isEditingLoaded;
 
   const preview = calculatePreview(values);
   const noWakeUps =
     !Number.isFinite(values.wakeUpCount) || values.wakeUpCount === 0;
 
-  const submitLabel = isEditingLoaded
-    ? "Save changes"
-    : willReplaceExisting
-      ? "Replace saved night"
-      : "Save night";
+  const submitLabel = isEditingLoaded ? "Save changes" : "Save night";
 
   const dateField = register("date", {
-    onChange: () => {
-      if (loadedDate !== null) setLoadedDate(null);
+    onChange: (event) => {
+      const nextDate = event.target.value;
+
+      if (!isValidDateString(nextDate)) {
+        setLoadedDate(null);
+        return;
+      }
+
+      const saved = logs[nextDate];
+
+      if (saved) {
+        // A saved night: switch to editing it immediately.
+        reset(toFormValues(saved, nextDate));
+        setLoadedDate(nextDate);
+      } else {
+        // A new night: start from a completely fresh form.
+        reset({ ...EMPTY_FORM_VALUES, date: nextDate });
+        setLoadedDate(null);
+      }
     },
   });
-
-  function handleLoadSaved() {
-    if (!existingForDate) return;
-    reset(toFormValues(existingForDate, selectedDate));
-    setLoadedDate(selectedDate);
-  }
 
   function onSubmit(formValues: LogFormValues) {
     const input = toSleepLogInput(formValues);
@@ -715,6 +686,51 @@ function LogFormFields({
                 )}
               />
             </div>
+
+            <div className="space-y-2 border-t border-border/70 pt-4">
+              <div className="flex items-baseline justify-between gap-2">
+                <Label
+                  htmlFor="beforeBedNotes"
+                  className="text-sm leading-snug font-medium text-foreground"
+                >
+                  More about the day / evening
+                </Label>
+                <span className="shrink-0 text-[10px] leading-none font-medium text-muted-foreground">
+                  Optional
+                </span>
+              </div>
+              <textarea
+                id="beforeBedNotes"
+                rows={3}
+                maxLength={1000}
+                placeholder="Anything else about the day or evening before bed?"
+                aria-invalid={errors.beforeBedNotes ? true : undefined}
+                aria-describedby={
+                  errors.beforeBedNotes
+                    ? "beforeBedNotes-error"
+                    : "beforeBedNotes-hint"
+                }
+                className="min-h-28 w-full resize-y rounded-2xl border border-input bg-input/40 px-3.5 py-3 text-base leading-relaxed text-foreground outline-none transition-[color,box-shadow,border-color] duration-200 placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20"
+                {...register("beforeBedNotes")}
+              />
+              {errors.beforeBedNotes ? (
+                <p
+                  id="beforeBedNotes-error"
+                  role="alert"
+                  className="text-[13px] leading-snug text-destructive"
+                >
+                  {errors.beforeBedNotes.message}
+                </p>
+              ) : (
+                <p
+                  id="beforeBedNotes-hint"
+                  className="text-xs leading-relaxed text-muted-foreground"
+                >
+                  Optional — add anything about the day or evening before bed.
+                  You can fill this in after you wake up too.
+                </p>
+              )}
+            </div>
           </CardContent>
         </Card>
 
@@ -813,16 +829,12 @@ function LogFormFields({
                       id="dayType-hint"
                       className="mt-2 text-xs leading-relaxed text-muted-foreground"
                     >
-                      Colors the dot for this night in your 4-week trends.
+                      Shown in the day-type strip below your 4-week charts.
                     </p>
                   )}
                 </div>
               )}
             />
-
-            {willReplaceExisting && existingForDate ? (
-              <ReplaceNotice date={selectedDate} onLoad={handleLoadSaved} />
-            ) : null}
 
             <div className={TWO_COLUMN_GRID}>
               <FormInput

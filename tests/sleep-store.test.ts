@@ -111,7 +111,7 @@ describe("useSleepStore", () => {
       version: number;
     };
     expect(Object.keys(persisted.state)).toEqual(["logs"]);
-    expect(persisted.version).toBe(3);
+    expect(persisted.version).toBe(4);
     expect(
       (persisted.state.logs as Record<string, { date: string }>)[input.date]
         .date,
@@ -146,6 +146,7 @@ describe("useSleepStore", () => {
     expect(migrated).toBeDefined();
     expect(migrated.fellAsleepAt).toBe("00:15");
     expect(migrated.dayType).toBe("workday");
+    expect(migrated.beforeBedNotes).toBeNull();
     expect(migrated.wentToBed).toBe("23:50");
     expect(migrated).not.toHaveProperty("sleepLatencyMinutes");
     expect(migrated.createdAt).toBe(v1Entry.createdAt);
@@ -177,6 +178,35 @@ describe("useSleepStore", () => {
     expect(migrated).toBeDefined();
     expect(migrated.dayType).toBe("dayOff");
     expect(migrated.fellAsleepAt).toBe("23:20");
+    expect(migrated.beforeBedNotes).toBeNull();
     expect(migrated.createdAt).toBe(v2Sunday.createdAt);
+  });
+
+  it("migrates v3 logs by adding an empty before-bed note", async () => {
+    const current = makeSleepLogInput({ beforeBedNotes: null });
+    const { beforeBedNotes, ...withoutNotes } = current;
+    expect(beforeBedNotes).toBeNull();
+
+    const v3Entry = {
+      ...withoutNotes,
+      createdAt: "2026-12-24T07:05:00.000Z",
+      updatedAt: "2026-12-24T07:05:00.000Z",
+    };
+
+    storage.set(
+      storeName,
+      JSON.stringify({
+        state: { logs: { [v3Entry.date]: v3Entry } },
+        version: 3,
+      }),
+    );
+
+    await useSleepStore.persist.rehydrate();
+    const migrated = useSleepStore.getState().logs["2026-12-22"];
+
+    expect(migrated).toBeDefined();
+    expect(migrated.beforeBedNotes).toBeNull();
+    expect(migrated.dayType).toBe("workday");
+    expect(migrated.fellAsleepAt).toBe("23:20");
   });
 });

@@ -28,6 +28,7 @@ export const SLEEP_CSV_HEADERS = [
   "Last meal (time)",
   "Screens until (time)",
   "Stress level (1-10)",
+  "Before-bed notes",
 ] as const;
 
 type CsvValue = string | number | null;
@@ -66,6 +67,7 @@ function logToCsvRow(log: SleepLog): CsvValue[] {
     log.lastMealTime,
     log.screensUntil,
     log.stressLevel,
+    log.beforeBedNotes,
   ];
 }
 

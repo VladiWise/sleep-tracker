@@ -53,6 +53,8 @@ export interface SleepLogInput {
   screensUntil: string | null;
   /** Self-rated stress level, integer 1 (low) to 10 (high). */
   stressLevel: number;
+  /** Optional free-text note about the day/evening before bed, up to 1000 chars. */
+  beforeBedNotes: string | null;
 }
 
 /** A persisted sleep log: the raw inputs plus local timestamps. */

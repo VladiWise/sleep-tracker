@@ -20,6 +20,12 @@ const minutesSchema = z
   .min(0, "Cannot be negative.")
   .max(1440, "Cannot exceed 24 hours.");
 
+const beforeBedNotesSchema = z
+  .string()
+  .trim()
+  .max(1000, "Keep notes to 1,000 characters or fewer.")
+  .nullable();
+
 /**
  * Runtime validation for a raw sleep log. Cross-field checks mirror the
  * calculation: all clock times are interpreted within the 24-hour window that
@@ -64,6 +70,7 @@ export const sleepLogInputSchema = z
       .int("Use a whole number.")
       .min(1, "Choose a stress level from 1 to 10.")
       .max(10, "Choose a stress level from 1 to 10."),
+    beforeBedNotes: beforeBedNotesSchema,
   })
   .superRefine((log, ctx) => {
     // Field-level checks can fail before this refinement runs (for example a
@@ -145,10 +152,13 @@ export const sleepLogInputSchema = z
  * was taken).
  */
 export function normalizeSleepLogInput(input: SleepLogInput): SleepLogInput {
+  const trimmedNotes = input.beforeBedNotes?.trim() ?? "";
+
   return {
     ...input,
     caffeineTime: input.caffeine ? input.caffeineTime : null,
     napMinutes: input.napTaken ? input.napMinutes : null,
+    beforeBedNotes: trimmedNotes === "" ? null : trimmedNotes,
   };
 }
 
@@ -215,6 +225,25 @@ export function migrateV2SleepLogs(value: unknown): unknown {
   const migrated: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value)) {
     migrated[key] = migrateV2LogEntry(entry);
+  }
+  return migrated;
+}
+
+function migrateV3LogEntry(entry: unknown): unknown {
+  if (!isRecord(entry) || entry.beforeBedNotes !== undefined) return entry;
+  return { ...entry, beforeBedNotes: null };
+}
+
+/**
+ * Upgrade version 3 logs (saved before the optional before-bed notes field)
+ * by adding an empty note. Existing notes are kept as-is.
+ */
+export function migrateV3SleepLogs(value: unknown): unknown {
+  if (!isRecord(value)) return value;
+
+  const migrated: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    migrated[key] = migrateV3LogEntry(entry);
   }
   return migrated;
 }

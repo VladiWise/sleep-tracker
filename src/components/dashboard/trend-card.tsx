@@ -102,6 +102,14 @@ const METRIC_DATA_KEY: Record<
 const QUALITY_DOMAIN: [number, number] = [1, 5];
 const QUALITY_TICKS = [1, 2, 3, 4, 5];
 
+/** Shared plot geometry so the day-type marker strip lines up with chart points. */
+const Y_AXIS_WIDTH: Record<TrendMetric, number> = {
+  efficiency: 46,
+  totalSleep: 38,
+  quality: 30,
+};
+const CHART_RIGHT_MARGIN = 10;
+
 function formatMetricValue(point: TrendPoint, metric: TrendMetric): string {
   if (metric === "efficiency") {
     return point.efficiency === null ? "—" : `${point.efficiency.toFixed(1)}%`;
@@ -134,52 +142,6 @@ function formatAverage(trend: TrendWindow, metric: TrendMetric): string | null {
   return trend.averages.quality === null
     ? null
     : `Average ${trend.averages.quality.toFixed(1)} / 5`;
-}
-
-interface DayDotProps {
-  cx?: number;
-  cy?: number;
-  payload?: TrendPoint;
-}
-
-function dayTypeColor(dayType: TrendPoint["dayType"] | undefined): string {
-  return dayType ? DAY_TYPE_META[dayType].color : "var(--muted-foreground)";
-}
-
-/** Line point colored by the night's work-day / day-off marker. */
-function DayTypeDot({ cx, cy, payload }: DayDotProps) {
-  if (typeof cx !== "number" || typeof cy !== "number" || !payload) {
-    return null;
-  }
-
-  return (
-    <circle
-      cx={cx}
-      cy={cy}
-      r={3}
-      fill={dayTypeColor(payload.dayType)}
-      stroke="var(--card)"
-      strokeWidth={1.5}
-    />
-  );
-}
-
-/** Enlarged point shown while inspecting a night in the tooltip. */
-function DayTypeActiveDot({ cx, cy, payload }: DayDotProps) {
-  if (typeof cx !== "number" || typeof cy !== "number" || !payload) {
-    return null;
-  }
-
-  return (
-    <circle
-      cx={cx}
-      cy={cy}
-      r={5.5}
-      fill={dayTypeColor(payload.dayType)}
-      stroke="var(--card)"
-      strokeWidth={2}
-    />
-  );
 }
 
 function TrendChart({
@@ -220,7 +182,7 @@ function TrendChart({
     >
       <LineChart
         data={trend.points}
-        margin={{ top: 10, right: 10, bottom: 0, left: 0 }}
+        margin={{ top: 10, right: CHART_RIGHT_MARGIN, bottom: 0, left: 0 }}
         accessibilityLayer
       >
         <CartesianGrid vertical={false} strokeDasharray="3 4" />
@@ -233,7 +195,7 @@ function TrendChart({
           interval="preserveStartEnd"
         />
         <YAxis
-          width={metric === "efficiency" ? 46 : metric === "totalSleep" ? 38 : 30}
+          width={Y_AXIS_WIDTH[metric]}
           tickLine={false}
           axisLine={false}
           tickMargin={6}
@@ -330,13 +292,82 @@ function TrendChart({
           type={metric === "quality" ? "linear" : "monotone"}
           stroke={meta.color}
           strokeWidth={2.5}
-          dot={<DayTypeDot />}
-          activeDot={<DayTypeActiveDot />}
+          dot={{
+            r: 2.75,
+            fill: "var(--card)",
+            stroke: meta.color,
+            strokeWidth: 1.75,
+          }}
+          activeDot={{
+            r: 5.5,
+            fill: meta.color,
+            stroke: "var(--card)",
+            strokeWidth: 2,
+          }}
           connectNulls={false}
           isAnimationActive={false}
         />
       </LineChart>
     </ChartContainer>
+  );
+}
+
+/**
+ * Slim row of 28 day-type markers directly beneath the x-axis, aligned to
+ * the plotted nights. Lime = day off, magenta = work day, blank = no log.
+ */
+function DayTypeStrip({
+  trend,
+  metric,
+}: {
+  trend: TrendWindow;
+  metric: TrendMetric;
+}) {
+  const lastIndex = Math.max(1, trend.points.length - 1);
+
+  return (
+    <div className="mt-2">
+      <div
+        aria-hidden="true"
+        className="relative h-2.5"
+        style={{
+          marginLeft: Y_AXIS_WIDTH[metric],
+          marginRight: CHART_RIGHT_MARGIN,
+        }}
+      >
+        {trend.points.map((point, index) =>
+          point.dayType ? (
+            <span
+              key={point.date}
+              data-day-type={point.dayType}
+              className="absolute top-1/2 size-[5px] -translate-x-1/2 -translate-y-1/2 rounded-full"
+              style={{
+                left: `${(index / lastIndex) * 100}%`,
+                backgroundColor: DAY_TYPE_META[point.dayType].color,
+              }}
+            />
+          ) : null,
+        )}
+      </div>
+
+      <div
+        role="group"
+        aria-label="Chart day-type markers"
+        className="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] font-medium text-muted-foreground"
+      >
+        <span className="inline-flex items-center gap-1.5">
+          <span aria-hidden="true" className="size-2 rounded-full bg-primary" />
+          Day off
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span
+            aria-hidden="true"
+            className="size-2 rounded-full bg-chart-5"
+          />
+          Work day
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -369,7 +400,8 @@ function TrendEmptyState() {
 /**
  * 28-night (4-week) trend card with accessible metric tabs. One line is shown
  * at a time so the chart stays readable on a phone; missing nights stay as
- * gaps, and each point is colored by its work-day / day-off marker.
+ * gaps. Work-day / day-off markers sit in a strip below the x-axis instead of
+ * coloring the plotted points.
  */
 export function TrendCard({ logs }: { logs: Record<string, SleepLog> }) {
   const [metric, setMetric] = useState<TrendMetric>("efficiency");
@@ -386,6 +418,13 @@ export function TrendCard({ logs }: { logs: Record<string, SleepLog> }) {
   const lastPoint = trend.points[trend.points.length - 1];
   const rangeLabel =
     firstPoint && lastPoint ? `${firstPoint.label} – ${lastPoint.label}` : "";
+  const dayTypeCounts = trend.points.reduce(
+    (counts, point) => {
+      if (point.dayType) counts[point.dayType] += 1;
+      return counts;
+    },
+    { workday: 0, dayOff: 0 },
+  );
 
   function handleTabKeyDown(
     event: KeyboardEvent<HTMLButtonElement>,
@@ -492,32 +531,17 @@ export function TrendCard({ logs }: { logs: Record<string, SleepLog> }) {
               {/* Remounting per metric clears any active tooltip on tab change. */}
               <TrendChart key={metric} trend={trend} metric={metric} />
 
-              <div
-                aria-label="Chart point colors"
-                className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] font-medium text-muted-foreground"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <span
-                    aria-hidden="true"
-                    className="size-2 rounded-full bg-primary"
-                  />
-                  Day off
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span
-                    aria-hidden="true"
-                    className="size-2 rounded-full bg-chart-5"
-                  />
-                  Work day
-                </span>
-              </div>
+              <DayTypeStrip trend={trend} metric={metric} />
 
               <p className="sr-only">
                 Line chart of {meta.label.toLowerCase()} across the last{" "}
                 {trend.points.length} nights, {rangeLabel}.{" "}
                 {averageLabel ?? "No average yet"}.{" "}
                 {trend.loggedNights} of {trend.points.length} nights logged.
-                Dot colors show day off in lime and work day in magenta.
+                Below the chart, a marker strip colors each logged night’s day
+                type: lime for day off and magenta for work day.{" "}
+                {dayTypeCounts.workday} work days and {dayTypeCounts.dayOff}{" "}
+                days off in this window.
               </p>
             </div>
           </>

@@ -5,6 +5,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import {
   migrateV1SleepLogs,
   migrateV2SleepLogs,
+  migrateV3SleepLogs,
   parseSleepLogInput,
   sanitizePersistedSleepLogs,
 } from "@/lib/sleep-log";
@@ -14,8 +15,9 @@ export const SLEEP_STORE_NAME = "sleep-tracker";
 /**
  * v2 replaced stored sleep latency minutes with a `fellAsleepAt` clock time.
  * v3 adds the work-day / day-off marker (`dayType`).
+ * v4 adds optional before-bed notes (`beforeBedNotes`).
  */
-export const SLEEP_STORE_VERSION = 3;
+export const SLEEP_STORE_VERSION = 4;
 
 export interface SleepState {
   /** All saved nights, keyed by their night-of `date`. Never contains metrics. */
@@ -96,6 +98,7 @@ export const useSleepStore = create<SleepState>()(
 
         if (version < 2) logs = migrateV1SleepLogs(logs);
         if (version < 3) logs = migrateV2SleepLogs(logs);
+        if (version < 4) logs = migrateV3SleepLogs(logs);
 
         return { logs } as PersistedSleepState;
       },

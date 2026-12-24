@@ -114,6 +114,7 @@ describe("sleepLogsToCsv", () => {
       "21:15",
       "23:30",
       "9",
+      "",
     ]);
 
     expect(lines[2]?.split(",")).toEqual([
@@ -137,6 +138,7 @@ describe("sleepLogsToCsv", () => {
       "",
       "",
       "7",
+      "",
     ]);
 
     // Dec 22: asleep 23:20 → wake 06:30 = 430m window − 30m WASO = 400m TST.
@@ -162,6 +164,7 @@ describe("sleepLogsToCsv", () => {
       "19:30",
       "22:30",
       "5",
+      "",
     ]);
   });
 
@@ -189,6 +192,31 @@ describe("sleepLogsToCsv", () => {
 
     // Columns 14–17 are caffeine, caffeine time, nap taken, nap duration.
     expect(row.slice(13, 17)).toEqual(["No", "", "No", ""]);
+  });
+
+  it("exports before-bed notes in the final column with CSV escaping", () => {
+    const noted = makeStoredLog({
+      date: "2026-12-21",
+      beforeBedNotes: 'Late meal, "big" argument; screens until late.',
+    });
+    const lines = sleepLogsToCsv({ [noted.date]: noted })
+      .trimEnd()
+      .split("\r\n");
+
+    // The quoted note stays intact as the final CSV field.
+    expect(
+      lines[1]?.endsWith(',"Late meal, ""big"" argument; screens until late."'),
+    ).toBe(true);
+    expect(SLEEP_CSV_HEADERS[SLEEP_CSV_HEADERS.length - 1]).toBe(
+      "Before-bed notes",
+    );
+
+    const multiline = makeStoredLog({
+      date: "2026-12-20",
+      beforeBedNotes: "Line one\nLine two",
+    });
+    const csv = sleepLogsToCsv({ [multiline.date]: multiline });
+    expect(csv).toContain('"Line one\nLine two"\r\n');
   });
 });
 

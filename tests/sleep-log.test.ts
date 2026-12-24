@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   migrateV1SleepLogs,
   migrateV2SleepLogs,
+  migrateV3SleepLogs,
   normalizeSleepLogInput,
   parseSleepLogInput,
   sanitizePersistedSleepLogs,
@@ -162,6 +163,23 @@ describe("sleepLogInputSchema", () => {
 
     expect(parseSleepLogInput(log).napMinutes).toBe(25);
   });
+
+  it("accepts and trims before-bed notes up to 1000 characters", () => {
+    const log = makeSleepLogInput({
+      beforeBedNotes: "  Stressful day, late dinner.  ",
+    });
+
+    expect(parseSleepLogInput(log).beforeBedNotes).toBe(
+      "Stressful day, late dinner.",
+    );
+    expect(() =>
+      parseSleepLogInput(makeSleepLogInput({ beforeBedNotes: "x".repeat(1000) })),
+    ).not.toThrow();
+  });
+
+  it("rejects before-bed notes longer than 1000 characters", () => {
+    expectInvalidAt({ beforeBedNotes: "x".repeat(1001) }, "beforeBedNotes");
+  });
 });
 
 describe("normalizeSleepLogInput", () => {
@@ -191,6 +209,18 @@ describe("normalizeSleepLogInput", () => {
 
     expect(normalized.caffeineTime).toBe("14:00");
     expect(normalized.napMinutes).toBe(30);
+  });
+
+  it("trims notes and converts blank notes to null", () => {
+    const trimmed = normalizeSleepLogInput(
+      makeSleepLogInput({ beforeBedNotes: "  Late coffee  " }),
+    );
+    const blank = normalizeSleepLogInput(
+      makeSleepLogInput({ beforeBedNotes: "   \n  " }),
+    );
+
+    expect(trimmed.beforeBedNotes).toBe("Late coffee");
+    expect(blank.beforeBedNotes).toBeNull();
   });
 });
 
@@ -277,7 +307,7 @@ describe("migrateV1SleepLogs", () => {
     expect(entry.wentToBed).toBe("23:00");
 
     const sanitized = sanitizePersistedSleepLogs(
-      migrateV2SleepLogs(migrated),
+      migrateV3SleepLogs(migrateV2SleepLogs(migrated)),
     );
     expect(sanitized["2026-12-22"]).toEqual({ ...current, ...timestamps });
   });
@@ -322,7 +352,9 @@ describe("migrateV1SleepLogs", () => {
     });
 
     expect(
-      sanitizePersistedSleepLogs(migrateV2SleepLogs(migrated)),
+      sanitizePersistedSleepLogs(
+        migrateV3SleepLogs(migrateV2SleepLogs(migrated)),
+      ),
     ).toEqual({});
     expect(migrateV1SleepLogs(null)).toBeNull();
     expect(migrateV1SleepLogs("nope")).toBe("nope");
@@ -363,7 +395,9 @@ describe("migrateV2SleepLogs", () => {
     expect(migrated.saturday.dayType).toBe("dayOff");
     expect(migrated.sunday.dayType).toBe("dayOff");
 
-    const sanitized = sanitizePersistedSleepLogs(migrated);
+    const sanitized = sanitizePersistedSleepLogs(
+      migrateV3SleepLogs(migrated),
+    );
     expect(sanitized["2026-12-18"]?.dayType).toBe("workday");
     expect(sanitized["2026-12-19"]?.dayType).toBe("dayOff");
     expect(sanitized["2026-12-20"]?.dayType).toBe("dayOff");
@@ -388,8 +422,51 @@ describe("migrateV2SleepLogs", () => {
       missingDate: { ...withoutDayType, ...timestamps },
     });
 
-    expect(sanitizePersistedSleepLogs(migrated)).toEqual({});
+    expect(
+      sanitizePersistedSleepLogs(migrateV3SleepLogs(migrated)),
+    ).toEqual({});
     expect(migrateV2SleepLogs(null)).toBeNull();
     expect(migrateV2SleepLogs("nope")).toBe("nope");
+  });
+});
+
+describe("migrateV3SleepLogs", () => {
+  const current = parseSleepLogInput(makeSleepLogInput());
+  const timestamps = {
+    createdAt: "2026-12-24T07:05:00.000Z",
+    updatedAt: "2026-12-24T07:05:00.000Z",
+  };
+  const { beforeBedNotes, ...withoutNotes } = current;
+
+  it("adds an empty before-bed note to pre-notes logs", () => {
+    expect(beforeBedNotes).toBeNull();
+
+    const migrated = migrateV3SleepLogs({
+      entry: { ...withoutNotes, ...timestamps },
+    }) as Record<string, Record<string, unknown>>;
+
+    expect(migrated.entry.beforeBedNotes).toBeNull();
+    expect(migrated.entry.dayType).toBe("workday");
+
+    const sanitized = sanitizePersistedSleepLogs(migrated);
+    expect(sanitized["2026-12-22"]).toEqual({ ...current, ...timestamps });
+  });
+
+  it("keeps existing notes untouched", () => {
+    const stored = {
+      ...current,
+      beforeBedNotes: "Late coffee and a stressful call",
+      ...timestamps,
+    };
+    const migrated = migrateV3SleepLogs({
+      entry: stored,
+    }) as Record<string, Record<string, unknown>>;
+
+    expect(migrated.entry).toEqual(stored);
+  });
+
+  it("passes non-records through unchanged", () => {
+    expect(migrateV3SleepLogs(null)).toBeNull();
+    expect(migrateV3SleepLogs("nope")).toBe("nope");
   });
 });

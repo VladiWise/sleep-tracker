@@ -11,9 +11,9 @@ backend: all logs stay on the device.
 ## Status
 
 **Phases 1–4 complete** — project foundation, PWA shell, data layer, CBT-I
-calculations, mobile app shell, dashboard summary, validated sleep log form,
-4-week Recharts trends with work-day/day-off markers, history with edit/delete,
-and therapist CSV export.
+calculations, mobile app shell, dashboard summary, validated sleep log form
+with before-bed notes, 4-week Recharts trends with a day-type marker strip,
+history with edit/delete, and therapist CSV export.
 
 ## What works now
 
@@ -23,16 +23,21 @@ and therapist CSV export.
 - **Log form (`/log`)** — mobile-first entry ordered Before bedtime → Your
   night → How did it feel? Tracks the night-of date, required work-day/day-off
   marker, bed time, time you fell asleep, final wake-up, wake-up times,
-  wake-ups, quality (1–5), and pre-bedtime factors (caffeine, nap, last meal,
-  screens, stress 1–10). Shows Time in Bed, TST, and Sleep Efficiency live as
-  you type.
+  wake-ups, quality (1–5), pre-bedtime factors (caffeine, nap, last meal,
+  screens, stress 1–10), and optional **before-bed notes** about the day or
+  evening (up to 1,000 characters; can be filled in after waking). Shows Time
+  in Bed, TST, and Sleep Efficiency live as you type.
+- **Dates in the form** — changing the `Night of` date switches to that night:
+  a date without a saved log resets the whole form to empty; a date with a
+  saved log loads it immediately for editing.
 - **4-week trends** — Recharts line chart on the dashboard with tabs for
   Sleep Efficiency (with the 85% reference line), Total Sleep Time, and Sleep
   Quality. Missing nights stay as gaps, the last 28 nights ending yesterday are
-  included, and each tab shows the logged-night average. Chart points are
-  colored by day type: **lime (`--primary`) for a day off**, **magenta
-  (`--chart-5`) for a work day**, with a legend and day type in the tooltip.
-  Tooltips work with mouse, keyboard, and touch.
+  included, and each tab shows the logged-night average. Chart points keep the
+  metric color; a slim strip below the x-axis marks each logged night as
+  **lime (`--primary`) for a day off** or **magenta (`--chart-5`) for a work
+  day**, with blank slots for unlogged nights. Legend and tooltip explain the
+  day type. Tooltips work with mouse, keyboard, and touch.
 - **History (`/history`)** — every logged night, newest first, with efficiency,
   total sleep, time in bed, latency, quality, and wake-up summary. Each entry
   has edit and delete actions; deleting asks for confirmation and removes the
@@ -46,10 +51,10 @@ and therapist CSV export.
   - Time in bed (min), Total sleep time (min), Sleep efficiency (%)
   - Wake-ups (count), Wake after sleep onset (min), Sleep quality (1-5)
   - Caffeine, Last caffeine (time), Nap taken, Nap duration (min), Last meal
-    (time), Screens until (time), Stress level (1-10)
+    (time), Screens until (time), Stress level (1-10), Before-bed notes
 - **Edit a night** — open `/log?date=YYYY-MM-DD` or use a dashboard/history edit
-  button. Changing the date field to a night that already has a log warns
-  before replacing it and offers to load the saved entry instead.
+  button. Changing the date field to a night that already has a log loads it
+  for editing; an unsaved date clears the form for a fresh entry.
 - **Installable offline PWA** — dark, high-contrast UI with a floating bottom
   tab bar; `~offline` fallback for pages that aren't available offline. History
   and CSV export keep working offline.
@@ -76,7 +81,8 @@ requires the app to be served over HTTPS (or localhost).
 - One `SleepLog` per night, keyed by its **night-of date**: the evening the
   night starts. The log form defaults to yesterday's local date.
 - Raw inputs are flat (`HH:mm` clock times, integer minutes, boolean/count
-  flags, `dayType`, 1–5 quality, 1–10 stress) for clean CSV export later.
+  flags, `dayType`, 1–5 quality, 1–10 stress, optional `beforeBedNotes` text)
+  for clean CSV export later.
 - `dayType` is `workday` or `dayOff` for the night-of date. It is required for
   new logs and inferred during migration for older logs.
 - Sleep onset is recorded as **`fellAsleepAt`** (a clock time), not as a
@@ -91,11 +97,13 @@ requires the app to be served over HTTPS (or localhost).
   sleep. `totalSleepMinutes` is floored at zero defensively.
 - Logs are stored in `localStorage` under the key `sleep-tracker` via Zustand's
   `persist` middleware, with schema validation on save and rehydration.
-- Persisted store version 3 migrations run automatically on load:
+- Persisted store version 4 migrations run automatically on load:
   - v1 → v2: `fellAsleepAt = wentToBed + sleepLatencyMinutes`
   - v2 → v3: infer `dayType` from the night-of weekday (Mon–Fri work day,
     Sat–Sun day off); edit any migrated night to correct it.
-- App UI text is non-selectable; form fields remain selectable/editable.
+  - v3 → v4: add empty `beforeBedNotes` (`null`) to existing logs.
+- App UI text is non-selectable; form fields (including the notes textarea)
+  remain selectable/editable.
 
 ## Project layout
 
@@ -166,9 +174,10 @@ storage or uninstalling the PWA removes the diary; export a CSV regularly if you
 want a separate backup to share with your therapist.
 
 Logs live in one JSON blob in `localStorage` under `sleep-tracker`. A typical
-night is roughly 400 characters, so even a conservative 5 MB browser quota
-holds several thousand nights (roughly 15+ years of daily logs); browser quotas
-and encoding vary. PWA asset caches use Cache Storage separately.
+night is roughly 400 characters before optional notes (up to 1,000 characters
+each), so even a conservative 5 MB browser quota holds several thousand nights
+(roughly 15+ years of daily logs); browser quotas and encoding vary. PWA asset
+caches use Cache Storage separately.
 
 ## Possible next steps
 

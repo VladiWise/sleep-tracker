@@ -21,6 +21,7 @@ export function makeSleepLogInput(
     lastMealTime: "19:30",
     screensUntil: "22:30",
     stressLevel: 5,
+    beforeBedNotes: null,
     ...overrides,
   };
 }
