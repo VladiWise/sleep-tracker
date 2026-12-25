@@ -74,10 +74,10 @@ export const sleepLogInputSchema = z
     lastMealTime: optionalClockTimeSchema,
     screensUntil: optionalClockTimeSchema,
     stressLevel: z
-      .number({ error: "Choose a stress level from 1 to 10." })
+      .number({ error: "Choose a stress level from 1 to 5." })
       .int("Use a whole number.")
-      .min(1, "Choose a stress level from 1 to 10.")
-      .max(10, "Choose a stress level from 1 to 10.")
+      .min(1, "Choose a stress level from 1 to 5.")
+      .max(5, "Choose a stress level from 1 to 5.")
       .nullable(),
     beforeBedNotes: beforeBedNotesSchema,
   })
@@ -279,6 +279,35 @@ export function migrateV3SleepLogs(value: unknown): unknown {
   const migrated: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value)) {
     migrated[key] = migrateV3LogEntry(entry);
+  }
+  return migrated;
+}
+
+function rescaleStressLevel(value: unknown): unknown {
+  if (typeof value !== "number" || !Number.isFinite(value)) return value;
+  if (value > 5 && value <= 10) return Math.round(value / 2);
+  return value;
+}
+
+function migrateV4LogEntry(entry: unknown): unknown {
+  if (!isRecord(entry) || !("stressLevel" in entry)) return entry;
+
+  const stressLevel = rescaleStressLevel(entry.stressLevel);
+  if (stressLevel === entry.stressLevel) return entry;
+  return { ...entry, stressLevel };
+}
+
+/**
+ * Upgrade version 4 logs (saved when stress was rated 1–10) to the 1–5 scale.
+ * Old 1–5 values stay exact; 6–10 are rescaled proportionally (6→3, 7→4,
+ * 8→4, 9→5, 10→5). Blank and unchanged values pass through as-is.
+ */
+export function migrateV4SleepLogs(value: unknown): unknown {
+  if (!isRecord(value)) return value;
+
+  const migrated: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    migrated[key] = migrateV4LogEntry(entry);
   }
   return migrated;
 }

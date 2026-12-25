@@ -73,7 +73,7 @@ describe("useSleepStore", () => {
         napMinutes: null,
         lastMealTime: null,
         screensUntil: null,
-        stressLevel: 6,
+        stressLevel: 4,
         beforeBedNotes: "Calm evening, early dinner.",
       }),
     );
@@ -85,7 +85,7 @@ describe("useSleepStore", () => {
     expect(saved.wentToBed).toBeNull();
     expect(saved.dayType).toBeNull();
     expect(saved.sleepQuality).toBeNull();
-    expect(saved.stressLevel).toBe(6);
+    expect(saved.stressLevel).toBe(4);
     expect(saved.beforeBedNotes).toBe("Calm evening, early dinner.");
   });
 
@@ -145,7 +145,7 @@ describe("useSleepStore", () => {
       version: number;
     };
     expect(Object.keys(persisted.state)).toEqual(["logs"]);
-    expect(persisted.version).toBe(4);
+    expect(persisted.version).toBe(5);
     expect(
       (persisted.state.logs as Record<string, { date: string }>)[input.date]
         .date,
@@ -214,6 +214,43 @@ describe("useSleepStore", () => {
     expect(migrated.fellAsleepAt).toBe("23:20");
     expect(migrated.beforeBedNotes).toBeNull();
     expect(migrated.createdAt).toBe(v2Sunday.createdAt);
+  });
+
+  it("migrates v4 stress ratings from 1–10 to 1–5", async () => {
+    const high = makeSleepLogInput({ stressLevel: 9 });
+    const low = makeSleepLogInput({
+      date: "2026-12-21",
+      stressLevel: 4,
+    });
+    const v4High = {
+      ...high,
+      createdAt: "2026-12-23T07:05:00.000Z",
+      updatedAt: "2026-12-23T07:05:00.000Z",
+    };
+    const v4Low = {
+      ...low,
+      createdAt: "2026-12-22T07:05:00.000Z",
+      updatedAt: "2026-12-22T07:05:00.000Z",
+    };
+
+    storage.set(
+      storeName,
+      JSON.stringify({
+        state: {
+          logs: {
+            [v4High.date]: v4High,
+            [v4Low.date]: v4Low,
+          },
+        },
+        version: 4,
+      }),
+    );
+
+    await useSleepStore.persist.rehydrate();
+    const logs = useSleepStore.getState().logs;
+
+    expect(logs["2026-12-22"]?.stressLevel).toBe(5);
+    expect(logs["2026-12-21"]?.stressLevel).toBe(4);
   });
 
   it("migrates v3 logs by adding an empty before-bed note", async () => {

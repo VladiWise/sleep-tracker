@@ -3,6 +3,7 @@ import {
   migrateV1SleepLogs,
   migrateV2SleepLogs,
   migrateV3SleepLogs,
+  migrateV4SleepLogs,
   normalizeSleepLogInput,
   parseSleepLogInput,
   sanitizePersistedSleepLogs,
@@ -51,7 +52,8 @@ describe("sleepLogInputSchema", () => {
     expectInvalidAt({ sleepQuality: 6 }, "sleepQuality");
     expectInvalidAt({ sleepQuality: 3.5 }, "sleepQuality");
     expectInvalidAt({ stressLevel: 0 }, "stressLevel");
-    expectInvalidAt({ stressLevel: 11 }, "stressLevel");
+    expectInvalidAt({ stressLevel: 6 }, "stressLevel");
+    expectInvalidAt({ stressLevel: 3.5 }, "stressLevel");
     expectInvalidAt({ date: "2026-02-30" }, "date");
     expectInvalidAt({ wentToBed: "24:00" }, "wentToBed");
     expectInvalidAt({ fellAsleepAt: "25:00" }, "fellAsleepAt");
@@ -82,7 +84,7 @@ describe("sleepLogInputSchema", () => {
       napMinutes: null,
       lastMealTime: null,
       screensUntil: null,
-      stressLevel: 6,
+      stressLevel: 4,
       beforeBedNotes: "Early night, calming tea.",
     });
 
@@ -91,7 +93,7 @@ describe("sleepLogInputSchema", () => {
     expect(parsed.dayType).toBeNull();
     expect(parsed.wentToBed).toBeNull();
     expect(parsed.sleepQuality).toBeNull();
-    expect(parsed.stressLevel).toBe(6);
+    expect(parsed.stressLevel).toBe(4);
     expect(parsed.beforeBedNotes).toBe("Early night, calming tea.");
   });
 
@@ -595,5 +597,65 @@ describe("migrateV3SleepLogs", () => {
   it("passes non-records through unchanged", () => {
     expect(migrateV3SleepLogs(null)).toBeNull();
     expect(migrateV3SleepLogs("nope")).toBe("nope");
+  });
+});
+
+describe("migrateV4SleepLogs", () => {
+  const current = parseSleepLogInput(makeSleepLogInput());
+  const timestamps = {
+    createdAt: "2026-12-24T21:05:00.000Z",
+    updatedAt: "2026-12-24T21:05:00.000Z",
+  };
+
+  it("keeps old 1–5 stress values exact and rescales 6–10", () => {
+    const entries = Object.fromEntries(
+      Array.from({ length: 10 }, (_, index) => {
+        const stressLevel = index + 1;
+        return [
+          `entry-${stressLevel}`,
+          {
+            ...current,
+            date: `2026-12-${String(stressLevel).padStart(2, "0")}`,
+            stressLevel,
+            ...timestamps,
+          },
+        ];
+      }),
+    );
+
+    const migrated = migrateV4SleepLogs(entries) as Record<
+      string,
+      Record<string, unknown>
+    >;
+
+    // 1–5 stay exact; 6→3, 7→4, 8→4, 9→5, 10→5.
+    expect(Object.values(migrated).map((entry) => entry.stressLevel)).toEqual([
+      1, 2, 3, 4, 5, 3, 4, 4, 5, 5,
+    ]);
+    expect(Object.keys(sanitizePersistedSleepLogs(migrated))).toHaveLength(10);
+  });
+
+  it("leaves blank or invalid stress values for the sanitizer to handle", () => {
+    const migrated = migrateV4SleepLogs({
+      blank: { ...current, stressLevel: null, ...timestamps },
+      invalid: {
+        ...current,
+        date: "2026-12-21",
+        stressLevel: 11,
+        ...timestamps,
+      },
+    }) as Record<string, Record<string, unknown>>;
+
+    expect(migrated.blank.stressLevel).toBeNull();
+    expect(migrated.invalid.stressLevel).toBe(11);
+
+    const sanitized = sanitizePersistedSleepLogs(migrated);
+    expect(Object.keys(sanitized)).toEqual(["2026-12-22"]);
+    expect(sanitized["2026-12-22"]?.stressLevel).toBeNull();
+  });
+
+  it("passes non-records through unchanged", () => {
+    expect(migrateV4SleepLogs(null)).toBeNull();
+    expect(migrateV4SleepLogs("nope")).toBe("nope");
   });
 });

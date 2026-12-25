@@ -59,7 +59,7 @@ import type {
 } from "@/types/sleep";
 
 const QUALITY_SCORES = [1, 2, 3, 4, 5] as const;
-const STRESS_SCORES = Array.from({ length: 10 }, (_, index) => index + 1);
+const STRESS_SCORES = [1, 2, 3, 4, 5] as const;
 const DAY_TYPES: readonly DayType[] = ["workday", "dayOff"];
 const TWO_COLUMN_GRID =
   "grid grid-cols-1 gap-4 min-[360px]:grid-cols-2 min-[360px]:gap-x-3";
@@ -696,11 +696,11 @@ function LogFormFields({
                               <>
                                 {selected}
                                 <span className="text-xs font-medium text-muted-foreground">
-                                  /10
+                                  /5
                                 </span>
                               </>
                             ) : (
-                              "Choose 1–10"
+                              "Choose 1–5"
                             )}
                           </span>
                         </div>

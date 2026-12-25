@@ -27,7 +27,7 @@ export const SLEEP_CSV_HEADERS = [
   "Nap duration (min)",
   "Last meal (time)",
   "Screens until (time)",
-  "Stress level (1-10)",
+  "Stress level (1-5)",
   "Before-bed notes",
 ] as const;
 

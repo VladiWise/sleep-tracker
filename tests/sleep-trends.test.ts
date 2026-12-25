@@ -155,7 +155,7 @@ describe("buildTrendWindow", () => {
         napMinutes: null,
         lastMealTime: null,
         screensUntil: null,
-        stressLevel: 8,
+        stressLevel: 4,
         beforeBedNotes: null,
       }),
     };

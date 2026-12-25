@@ -28,7 +28,7 @@ strip, history with edit/delete, and therapist CSV export.
   then finish sleep times and ratings after waking. Tracks optional work-day /
   day-off marker, bed time, time you fell asleep, final wake-up, getting out of
   bed, wake-ups, quality (1–5 buttons), pre-bedtime factors (caffeine, nap,
-  last meal, screens, stress 1–10 buttons), and optional **before-bed notes**
+  last meal, screens, stress 1–5 buttons), and optional **before-bed notes**
   about the day or evening (up to 1,000 characters). Shows Time in Bed, TST,
   and Sleep Efficiency live once the sleep window is complete.
 - **Dates in the form** — `Night of` accepts today or earlier (defaults to
@@ -58,7 +58,7 @@ strip, history with edit/delete, and therapist CSV export.
   - Time in bed (min), Total sleep time (min), Sleep efficiency (%)
   - Wake-ups (count), Wake after sleep onset (min), Sleep quality (1-5)
   - Caffeine, Last caffeine (time), Nap taken, Nap duration (min), Last meal
-    (time), Screens until (time), Stress level (1-10), Before-bed notes
+    (time), Screens until (time), Stress level (1-5), Before-bed notes
 - **Edit a night** — open `/log?date=YYYY-MM-DD` or use a dashboard/history edit
   button. Changing the date field to a night that already has a log loads it
   for editing; an unsaved date clears the form for a fresh entry; `/log` defaults
@@ -90,7 +90,7 @@ requires the app to be served over HTTPS (or localhost).
   night starts. The log form defaults to yesterday's local date and accepts up
   to today for pre-bed entries.
 - Only `date` is required. Raw inputs are flat and nullable (`HH:mm` clock
-  times, integer minutes, booleans, optional `dayType`, 1–5 quality, 1–10
+  times, integer minutes, booleans, optional `dayType`, 1–5 quality, 1–5
   stress, `beforeBedNotes` text) so partial before-bed drafts can be saved and
   finished later without fake zeroes.
 - `dayType` is `workday`, `dayOff`, or `null` for the night-of date. Older logs
@@ -108,11 +108,13 @@ requires the app to be served over HTTPS (or localhost).
   sleep. `totalSleepMinutes` is floored at zero defensively.
 - Logs are stored in `localStorage` under the key `sleep-tracker` via Zustand's
   `persist` middleware, with schema validation on save and rehydration.
-- Persisted store version 4 migrations run automatically on load:
+- Persisted store version 5 migrations run automatically on load:
   - v1 → v2: `fellAsleepAt = wentToBed + sleepLatencyMinutes`
   - v2 → v3: infer `dayType` from the night-of weekday (Mon–Fri work day,
     Sat–Sun day off); edit any migrated night to correct it.
   - v3 → v4: add empty `beforeBedNotes` (`null`) to existing logs.
+  - v4 → v5: rescale stress ratings from 1–10 to 1–5 (old 1–5 stay exact;
+    6→3, 7→4, 8→4, 9→5, 10→5).
 - App UI text is non-selectable; form fields (including the notes textarea)
   remain selectable/editable.
 

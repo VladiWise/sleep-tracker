@@ -53,7 +53,7 @@ export interface SleepLogInput {
   lastMealTime: string | null;
   /** Time screens were last used before bed; optional. */
   screensUntil: string | null;
-  /** Self-rated stress level, integer 1 (low) to 10 (high). */
+  /** Self-rated stress level, integer 1 (low) to 5 (high). */
   stressLevel: number | null;
   /** Optional free-text note about the day/evening before bed, up to 1000 chars. */
   beforeBedNotes: string | null;

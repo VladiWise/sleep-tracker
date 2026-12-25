@@ -40,7 +40,7 @@ const dec20 = makeStoredLog({
   napMinutes: null,
   lastMealTime: null,
   screensUntil: null,
-  stressLevel: 7,
+  stressLevel: 4,
 });
 
 const dec10 = makeStoredLog({
@@ -58,7 +58,7 @@ const dec10 = makeStoredLog({
   napMinutes: null,
   lastMealTime: "21:15",
   screensUntil: "23:30",
-  stressLevel: 9,
+  stressLevel: 5,
 });
 
 describe("escapeCsvValue", () => {
@@ -113,7 +113,7 @@ describe("sleepLogsToCsv", () => {
       "",
       "21:15",
       "23:30",
-      "9",
+      "5",
       "",
     ]);
 
@@ -137,7 +137,7 @@ describe("sleepLogsToCsv", () => {
       "",
       "",
       "",
-      "7",
+      "4",
       "",
     ]);
 
@@ -211,7 +211,7 @@ describe("sleepLogsToCsv", () => {
       napMinutes: null,
       lastMealTime: null,
       screensUntil: null,
-      stressLevel: 7,
+      stressLevel: 4,
       beforeBedNotes: "Calm evening",
     });
     const lines = sleepLogsToCsv({ [draft.date]: draft })
@@ -244,7 +244,7 @@ describe("sleepLogsToCsv", () => {
       "",
       "",
       "",
-      "7",
+      "4",
       "Calm evening",
     ]);
   });
